@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light">
+  <meta name="description" content="个人版 Zepp Life 步数修改工具">
+  <title>步数助手 · 个人版</title>
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+  <link rel="stylesheet" href="/static/app.css">
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+<main class="container">
+  <header class="hero">
+    <div class="logo" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false">
+        <path d="M7 20c-1.7 0-3-1.3-3-3 0-2.4 2.1-4.4 4.6-5.4l3.3-1.4c1.1-.5 1.9-1.4 2.2-2.6l.5-2.1c.8.2 1.5.8 1.9 1.6.6 1.3.3 2.9-.8 3.9l-2.7 2.5c-.8.8-1.3 1.8-1.3 2.9 0 2-1.7 3.6-3.7 3.6Z"></path>
+        <path d="M9.5 4.2 9 6.3"></path>
+      </svg>
+    </div>
+    <div class="title-row">
+      <h1>步数助手</h1>
+      <span class="badge">个人版</span>
+    </div>
+    <p class="subtitle">Zepp Life 步数修改</p>
+  </header>
+
+  <section id="login-view" class="card" aria-labelledby="login-title">
+    <h2 id="login-title" class="card-title">登录 Zepp 账号</h2>
+    <p class="card-hint">支持大陆手机号或邮箱。密码仅用于本次登录，不会保存。</p>
+    <form id="login-form" novalidate>
+      <div class="field">
+        <label for="account">账号</label>
+        <div class="input-wrap">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+            <path d="M20 21a8 8 0 0 0-16 0"></path>
+            <circle cx="12" cy="8" r="4"></circle>
+          </svg>
+          <input id="account" name="account" type="text" inputmode="email" autocomplete="username" autocapitalize="off" spellcheck="false" maxlength="254" placeholder="手机号或邮箱" required>
+        </div>
+      </div>
+      <div class="field">
+        <label for="password">密码</label>
+        <div class="input-wrap">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+            <rect x="4" y="10" width="16" height="11" rx="2.5"></rect>
+            <path d="M8 10V7a4 4 0 0 1 8 0v3"></path>
+          </svg>
+          <input id="password" name="password" type="password" autocomplete="current-password" maxlength="256" placeholder="Zepp 账号密码" required>
+        </div>
+      </div>
+      <button type="submit" id="login-btn" class="btn btn-primary">
+        <span class="btn-label">登录</span>
+        <span class="spinner" id="login-spinner" hidden aria-hidden="true"></span>
+      </button>
+    </form>
+    <p id="login-error" class="msg msg-error" role="alert" hidden></p>
+    <p class="notice">登录令牌会加密保存在本机，退出登录时删除。请勿在公共设备上登录。</p>
+  </section>
+
+  <section id="app-view" class="card" aria-labelledby="app-title" hidden>
+    <h2 id="app-title" class="sr-only">修改步数</h2>
+    <div class="user-bar">
+      <div class="avatar" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false">
+          <path d="M20 21a8 8 0 0 0-16 0"></path>
+          <circle cx="12" cy="8" r="4"></circle>
+        </svg>
+      </div>
+      <div class="user-info">
+        <div class="user-name">已登录</div>
+        <div class="user-account" id="masked-account">—</div>
+      </div>
+      <button type="button" id="logout-btn" class="btn btn-ghost">退出</button>
+    </div>
+
+    <div class="step-panel">
+      <div class="step-display" aria-hidden="true">
+        <output id="step-display" class="step-number" for="step-slider step-number">20000</output>
+        <span class="step-unit">步</span>
+      </div>
+      <p class="step-label">拖动滑块，或输入精确步数（1–98000）</p>
+      <input type="range" id="step-slider" class="step-slider" min="1000" max="98000" step="1000" value="20000" aria-label="步数滑块">
+      <div class="preset-row" role="group" aria-label="常用步数">
+        <button type="button" class="preset-btn" data-step="5000" aria-pressed="false">5千</button>
+        <button type="button" class="preset-btn" data-step="10000" aria-pressed="false">1万</button>
+        <button type="button" class="preset-btn is-active" data-step="20000" aria-pressed="true">2万</button>
+        <button type="button" class="preset-btn" data-step="30000" aria-pressed="false">3万</button>
+        <button type="button" class="preset-btn" data-step="50000" aria-pressed="false">5万</button>
+        <button type="button" class="preset-btn" data-step="68000" aria-pressed="false">6.8万</button>
+        <button type="button" class="preset-btn" data-step="80000" aria-pressed="false">8万</button>
+      </div>
+      <div class="field step-input-field">
+        <label for="step-number">精确步数</label>
+        <input id="step-number" name="step" type="number" min="1" max="98000" step="1" value="20000" inputmode="numeric" autocomplete="off" required>
+      </div>
+      <button type="button" id="submit-btn" class="btn btn-primary">
+        <span class="btn-label">修改步数</span>
+        <span class="spinner" id="submit-spinner" hidden aria-hidden="true"></span>
+      </button>
+      <p id="step-message" class="msg" role="status" aria-live="polite" hidden></p>
+    </div>
+  </section>
+
+  <noscript>
+    <p class="msg msg-error">需要启用 JavaScript 才能使用本页面。</p>
+  </noscript>
+
+  <footer class="footer">
+    <p>仅供个人学习使用，非官方服务，存在账号风控风险。</p>
+    <p>密码不会保存；退出登录会删除本地保存的登录令牌。</p>
+  </footer>
+</main>
+</body>
+</html>

@@ -1,3 +1,13 @@
 /.idea/
 __pycache__/
 .env
+
+# Web 站点（web/）本地开发产物
+web/.env
+web/data/
+data/
+.venv/
+venv/
+.pytest_cache/
+*.pyc
+*.pyo

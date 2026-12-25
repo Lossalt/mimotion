@@ -1,0 +1,25 @@
+# 在 web/ 目录执行：
+#   cp .env.example .env   # 填入 WEB_SECRET_KEY / WEB_SESSION_SECRET
+#   docker compose up -d --build
+#
+# 仅用于内网：默认映射 8788 端口，请勿直接暴露到公网。
+# 若通过 HTTPS 反向代理访问，把 .env 里的 WEB_COOKIE_SECURE 设为 true。
+services:
+  mimotion-web:
+    build:
+      context: ..
+      dockerfile: web/Dockerfile
+    image: mimotion-web:personal
+    container_name: mimotion-web
+    restart: unless-stopped
+    ports:
+      - "8788:8788"
+    env_file:
+      - .env
+    environment:
+      # 覆盖 .env 里的相对路径；数据落在下方 volume 挂载的 /data。
+      WEB_DB_PATH: /data/mimotion.db
+      WEB_HOST: 0.0.0.0
+      WEB_PORT: "8788"
+    volumes:
+      - ./data:/data

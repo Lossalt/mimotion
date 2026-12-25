@@ -281,3 +281,24 @@ pip install -r requirements.txt
 ```shell
 python3 main.py
 ```
+
+## 个人版 Web 站（`web-personal` 分支）
+
+本分支在保留原有 CLI / GitHub Actions 用法的同时，新增了一个仅限内网使用的个人版 Web 站：Zepp 账号密码登录后选择或输入步数（1–98000），复用 `util/zepp_helper.py` 提交。特性与限制：
+
+- 只有登录与改步数，无注册、无 VIP/支付；不保存密码，登录令牌使用 AES-256-GCM 加密存本地 SQLite，退出登录时删除。
+- 仅面向可信内网（HTTP，默认 `WEB_COOKIE_SECURE=false`），请勿暴露公网；存在账号风控风险，仅供个人学习使用。
+- 启动、环境变量（`WEB_SECRET_KEY` / `WEB_SESSION_SECRET`）、Docker Compose 与测试说明见 [`web/README.md`](web/README.md)。
+
+```bash
+cd web
+cp .env.example .env   # 填入两个随机密钥，勿提交
+docker compose up -d --build
+```
+
+或本地运行：
+
+```bash
+pip install -r web/requirements.txt
+uvicorn web.app:app --host 0.0.0.0 --port 8788
+```

@@ -1,0 +1,16 @@
+.git
+.github
+.idea
+.env
+.venv
+venv
+data
+local
+web/.env
+web/data
+web/tests
+web/pytest.ini
+web/requirements-dev.txt
+**/__pycache__
+**/*.pyc
+**/.pytest_cache

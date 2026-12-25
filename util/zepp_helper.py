@@ -11,6 +11,9 @@ import requests
 
 from util.aes_help import encrypt_data, HM_AES_KEY, HM_AES_IV
 
+# 所有上游请求统一使用的超时时间（秒），避免网络异常时无限阻塞。
+REQUEST_TIMEOUT = 15
+
 
 # 通过账号密码获取access_token和refresh_token 但是refresh_token不知道怎么使用
 def login_access_token(user, password) -> (str | None, str | None):
@@ -39,7 +42,7 @@ def login_access_token(user, password) -> (str | None, str | None):
     cipher_data = encrypt_data(plaintext, HM_AES_KEY, HM_AES_IV)
 
     url1 = 'https://api-user.zepp.com/v2/registrations/tokens'
-    r1 = requests.post(url1, data=cipher_data, headers=headers, allow_redirects=False, timeout=5)
+    r1 = requests.post(url1, data=cipher_data, headers=headers, allow_redirects=False, timeout=REQUEST_TIMEOUT)
     if r1.status_code != 303:
         return None, "登录异常，status: %d" % r1.status_code
     try:
@@ -127,8 +130,7 @@ def grant_login_tokens(access_token, device_id, is_phone=False) -> (str | None, 
             "source": "com.xiaomi.hm.health:6.14.0:50818",
             "third_name": "email",
         }
-    resp = requests.post(url, data=data, headers=headers).json()
-    # print("请求客户端登录成功：%s" % json.dumps(resp, ensure_ascii=False, indent=2))  #
+    resp = requests.post(url, data=data, headers=headers, timeout=REQUEST_TIMEOUT).json()
     _login_token, _userid, _app_token = None, None, None
     try:
         result = resp.get("result")
@@ -137,8 +139,11 @@ def grant_login_tokens(access_token, device_id, is_phone=False) -> (str | None, 
         _login_token = resp["token_info"]["login_token"]
         _app_token = resp["token_info"]["app_token"]
         _userid = resp["token_info"]["user_id"]
-    except:
-        print("提取login_token失败：%s" % json.dumps(resp, ensure_ascii=False, indent=2))
+    except Exception:
+        # 响应中的 token_info 含 login_token / app_token，日志只允许输出安全字段。
+        _result = resp.get("result") if isinstance(resp, dict) else None
+        _error_code = resp.get("error_code") if isinstance(resp, dict) else None
+        print("提取login_token失败：result=%s error_code=%s" % (_result, _error_code))
     return _login_token, _app_token, _userid, None
 
 
@@ -146,11 +151,12 @@ def grant_login_tokens(access_token, device_id, is_phone=False) -> (str | None, 
 def grant_app_token(login_token: str) -> (str | None, str | None):
     url = f"https://account-cn.huami.com/v1/client/app_tokens?app_name=com.xiaomi.hm.health&dn=api-user.huami.com%2Capi-mifit.huami.com%2Capp-analytics.huami.com&login_token={login_token}"
     headers = {'User-Agent': 'MiFit/5.3.0 (iPhone; iOS 14.7.1; Scale/3.00)'}
-    resp = requests.get(url, headers=headers)
+    resp = requests.get(url, headers=headers, timeout=REQUEST_TIMEOUT)
     if resp.status_code != 200:
         return None, "请求异常：%d" % resp.status_code
     resp = resp.json()
-    print("grant_app_token: %s" % json.dumps(resp))
+    # 响应中的 token_info 含 app_token，日志只允许输出安全字段。
+    print("grant_app_token: result=%s error_code=%s" % (resp.get("result"), resp.get("error_code")))
 
     result = resp.get("result")
     if result != "ok":
@@ -195,7 +201,7 @@ def check_app_token(app_token) -> (bool, str | None):
         "lang": "zh_CN",
         "clientid": "428135909242707968"
     }
-    response = requests.get(url, params=params, headers=headers)
+    response = requests.get(url, params=params, headers=headers, timeout=REQUEST_TIMEOUT)
     if response.status_code != 200:
         return False, "请求异常：%d" % response.status_code
     response = response.json()
@@ -228,7 +234,7 @@ def renew_login_token(login_token) -> (str | None, str | None):
         "appplatform": "android_phone"
     }
 
-    resp = requests.get(url, params=params, headers=headers)
+    resp = requests.get(url, params=params, headers=headers, timeout=REQUEST_TIMEOUT)
     if resp.status_code != 200:
         return None, "请求异常：%d" % resp.status_code
     resp = resp.json()
@@ -248,7 +254,7 @@ def get_user_device_id(app_token, userid) -> str | None:
         "User-Agent": "MiFit6.14.0 (M2007J1SC; Android 12; Density/2.75)"
     }
     try:
-        resp = requests.get(url, headers=headers, timeout=5).json()
+        resp = requests.get(url, headers=headers, timeout=REQUEST_TIMEOUT).json()
         items = resp.get("items", [])
         if items:
             # 1. 优先匹配 deviceType == 0 (手环/手表)
@@ -294,7 +300,7 @@ def post_fake_brand_data(step, app_token, userid, device_id=None):
 
     data = f'userid={userid}&last_sync_data_time=1597306380&device_type=0&last_deviceid={target_dev_id}&data_json={data_json}'
 
-    response = requests.post(url, data=data, headers=head)
+    response = requests.post(url, data=data, headers=head, timeout=REQUEST_TIMEOUT)
     if response.status_code != 200:
         return False, "请求修改步数异常：%d" % response.status_code
     response = response.json()
