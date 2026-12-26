@@ -1,0 +1,624 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>步数助手 · Tapp 本地预览</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0b0f12;
+      --panel: #11181a;
+      --panel-border: rgba(255, 255, 255, 0.08);
+      --text: #f3f4f6;
+      --muted: #8b969c;
+      --accent: #34d399;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html,
+    body {
+      min-height: 100%;
+    }
+
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      color: var(--text);
+      background:
+        radial-gradient(900px 500px at 15% 0%, rgba(16, 185, 129, 0.14), transparent 65%),
+        radial-gradient(800px 500px at 100% 100%, rgba(56, 189, 248, 0.08), transparent 60%),
+        var(--bg);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    button {
+      font: inherit;
+    }
+
+    .preview-toolbar {
+      min-height: 64px;
+      padding: 12px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      border-bottom: 1px solid var(--panel-border);
+      background: rgba(9, 13, 15, 0.72);
+      -webkit-backdrop-filter: blur(14px);
+      backdrop-filter: blur(14px);
+      position: relative;
+      z-index: 2;
+    }
+
+    .preview-toolbar-title {
+      font-size: 14px;
+      font-weight: 700;
+      letter-spacing: 0.01em;
+    }
+
+    .preview-toolbar-title span {
+      margin-left: 9px;
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 400;
+    }
+
+    .preview-toolbar-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 8px;
+    }
+
+    .preview-toolbar button {
+      min-height: 32px;
+      padding: 6px 11px;
+      border: 1px solid var(--panel-border);
+      border-radius: 9px;
+      background: rgba(255, 255, 255, 0.04);
+      color: var(--text);
+      font-size: 12px;
+      cursor: pointer;
+    }
+
+    .preview-toolbar button.is-active {
+      border-color: rgba(52, 211, 153, 0.45);
+      background: rgba(16, 185, 129, 0.14);
+      color: #a7f3d0;
+    }
+
+    .preview-stage {
+      padding: 30px 24px 40px;
+      display: flex;
+      align-items: flex-start;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 40px;
+      max-width: 1100px;
+      margin: 0 auto;
+    }
+
+    .device-shell {
+      position: relative;
+      width: 390px;
+      height: min(844px, calc(100vh - 140px));
+      min-height: 560px;
+      padding: 10px;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 44px;
+      background: #0b1011;
+      box-shadow: 0 28px 80px rgba(0, 0, 0, 0.5);
+      flex: none;
+    }
+
+    .device-shell::before {
+      content: "";
+      position: absolute;
+      top: 19px;
+      left: 50%;
+      width: 76px;
+      height: 22px;
+      border-radius: 999px;
+      background: #050809;
+      transform: translateX(-50%);
+      z-index: 1;
+    }
+
+    #tapp-frame {
+      display: block;
+      width: 100%;
+      height: 100%;
+      border: 0;
+      border-radius: 34px;
+      background: #fff;
+    }
+
+    .preview-notes {
+      max-width: 360px;
+      padding-top: 12px;
+    }
+
+    .preview-notes .eyebrow {
+      margin: 0 0 10px;
+      color: var(--accent);
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+    }
+
+    .preview-notes h1 {
+      margin: 0 0 12px;
+      font-size: 28px;
+      line-height: 1.2;
+    }
+
+    .preview-notes p {
+      margin: 0 0 12px;
+      color: var(--muted);
+      font-size: 13.5px;
+      line-height: 1.75;
+    }
+
+    .preview-notes ul {
+      margin: 16px 0 18px;
+      padding: 0;
+      list-style: none;
+      display: grid;
+      gap: 8px;
+    }
+
+    .preview-notes li {
+      padding: 10px 12px;
+      border: 1px solid var(--panel-border);
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.03);
+      color: #c7d0d4;
+      font-size: 12.5px;
+      line-height: 1.55;
+    }
+
+    .preview-help {
+      padding: 11px 12px;
+      border: 1px dashed var(--panel-border);
+      border-radius: 10px;
+      color: #9ba7ad;
+      font-size: 11.5px;
+      line-height: 1.65;
+    }
+
+    .preview-help code {
+      color: #a7f3d0;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 11px;
+    }
+
+    .preview-error {
+      padding: 12px 14px;
+      border: 1px solid rgba(248, 113, 113, 0.35);
+      border-radius: 10px;
+      background: rgba(127, 29, 29, 0.25);
+      color: #fca5a5;
+      font-size: 12.5px;
+      line-height: 1.6;
+    }
+
+    body.bare {
+      background: #fff;
+    }
+
+    body.bare .preview-toolbar,
+    body.bare .preview-notes {
+      display: none;
+    }
+
+    body.bare .preview-stage {
+      display: block;
+      max-width: none;
+      padding: 0;
+      margin: 0;
+    }
+
+    body.bare .device-shell {
+      width: 100vw;
+      height: 100vh;
+      min-height: 0;
+      padding: 0;
+      border: 0;
+      border-radius: 0;
+      background: transparent;
+      box-shadow: none;
+    }
+
+    body.bare .device-shell::before {
+      display: none;
+    }
+
+    body.bare #tapp-frame {
+      border-radius: 0;
+    }
+
+    @media (max-width: 820px) {
+      .preview-toolbar {
+        align-items: flex-start;
+        flex-direction: column;
+        padding: 12px 16px;
+      }
+
+      .preview-toolbar-actions {
+        justify-content: flex-start;
+      }
+
+      .preview-stage {
+        padding: 20px 12px 30px;
+        gap: 24px;
+      }
+
+      .device-shell {
+        width: min(390px, 100%);
+        height: 760px;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      * {
+        scroll-behavior: auto !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header class="preview-toolbar">
+    <div class="preview-toolbar-title">步数助手 · Tapp 本地预览<span>本地 mock，不连接 Zepp</span></div>
+    <div class="preview-toolbar-actions">
+      <button type="button" data-theme="light">亮色</button>
+      <button type="button" data-theme="dark" class="is-active">暗色</button>
+      <button type="button" id="reload-preview">重新加载</button>
+    </div>
+  </header>
+
+  <main class="preview-stage">
+    <div class="device-shell">
+      <iframe id="tapp-frame" title="步数助手 Tapp 预览" allow="clipboard-write"></iframe>
+    </div>
+    <aside class="preview-notes">
+      <p class="eyebrow">Myriad Tapp / local preview</p>
+      <h1>本地 mock 预览</h1>
+      <p>这个页面只在本地模拟 Myriad 的页面容器，以及 <code>Tapp.api</code> 和 <code>Tapp.storage</code>；不会向真实后端或 Zepp 发请求。</p>
+      <ul>
+        <li>Tapp.api("rpc", …) 由 mock 响应 login / me / step / logout。</li>
+        <li>Tapp.storage 用本地存储（不可用时退回内存）模拟会话保存与恢复。</li>
+        <li>mock 场景：<code>?mock=unauthorized|transport|login-fail|step-fail|step-invalid-session|step-no-message|logout-fail|restore-invalid|stringify|storage-fail</code>。</li>
+        <li>自动演示：<code>?demo=dashboard|success|restore|restore-invalid|error</code>。</li>
+      </ul>
+      <p class="preview-help">截图或自动化可使用 <code>?bare=1&amp;theme=light</code>、<code>?bare=1&amp;theme=dark</code>；要直接看登录后的界面可加 <code>&amp;demo=dashboard</code>，再提交一次可加 <code>&amp;demo=success</code>；看会话恢复可加 <code>&amp;demo=restore</code>。服务方式：在 <code>tapp/</code> 目录运行 <code>python3 -m http.server 8765</code>，打开 <code>/preview/</code>。</p>
+    </aside>
+  </main>
+
+  <script>
+    (function () {
+      var params = new URLSearchParams(window.location.search);
+      var theme = params.get('theme') === 'dark' ? 'dark' : 'light';
+      var bare = params.get('bare') === '1';
+      var demo = params.get('demo') || 'login';
+      var mock = params.get('mock') || 'ok';
+      var STORAGE_PREFIX = 'mimotion-preview:';
+      var frame = document.getElementById('tapp-frame');
+
+      if (demo !== 'restore' && demo !== 'restore-invalid') {
+        try {
+          window.localStorage.removeItem(STORAGE_PREFIX + 'mimotion.session');
+        } catch (error) {
+          // 本地存储不可用时用 mock 的内存存储。
+        }
+      }
+
+      if (bare) {
+        document.body.classList.add('bare');
+      }
+
+      function updateThemeButtons() {
+        Array.prototype.forEach.call(document.querySelectorAll('[data-theme]'), function (button) {
+          button.classList.toggle('is-active', button.getAttribute('data-theme') === theme);
+        });
+      }
+
+      function applyTheme() {
+        var doc = frame.contentDocument;
+        if (doc && doc.body) {
+          doc.body.className = theme;
+        }
+        updateThemeButtons();
+      }
+
+      function hostCss() {
+        return [
+          'html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif; font-size: 14px; }',
+          'body { background: #ffffff; color: #111827; }',
+          'body.dark { background: #000000; color: #f3f4f6; color-scheme: dark; }',
+          '#tapp-root { position: absolute; top: 0; left: 0; right: 0; bottom: 0; overflow: hidden; }',
+          '#tapp-background { position: absolute; inset: 0; z-index: 0; }',
+          '#tapp-content { position: relative; z-index: 1; width: 100%; height: 100%; box-sizing: border-box; overflow: auto; padding: 0; }'
+        ].join('\n');
+      }
+
+      function sdkStub() {
+        var seedSession = demo === 'restore' || demo === 'restore-invalid';
+        return [
+          '(function () {',
+          '  var scenario = ' + JSON.stringify(mock === 'ok' && demo === 'restore-invalid' ? 'restore-invalid' : mock) + ';',
+          '  var seedSession = ' + (seedSession ? 'true' : 'false') + ';',
+          '  var STORAGE_PREFIX = "mimotion-preview:";',
+          '  var SESSION_KEY = "mimotion.session";',
+          '  var memoryStore = {};',
+          '  var destroyCallbacks = [];',
+          '  function delay(value, shouldReject) {',
+          '    return new Promise(function (resolve, reject) {',
+          '      window.setTimeout(function () {',
+          '        if (shouldReject) { reject(value); } else { resolve(value); }',
+          '      }, 160);',
+          '    });',
+          '  }',
+          '  function readStore(key) {',
+          '    try {',
+          '      var raw = window.localStorage.getItem(STORAGE_PREFIX + key);',
+          '      if (raw !== null) { return JSON.parse(raw); }',
+          '    } catch (error) {}',
+          '    return Object.prototype.hasOwnProperty.call(memoryStore, key) ? memoryStore[key] : null;',
+          '  }',
+          '  function writeStore(key, value) {',
+          '    memoryStore[key] = value;',
+          '    try {',
+          '      window.localStorage.setItem(STORAGE_PREFIX + key, JSON.stringify(value));',
+          '    } catch (error) {}',
+          '    return true;',
+          '  }',
+          '  function removeStore(key) {',
+          '    delete memoryStore[key];',
+          '    try { window.localStorage.removeItem(STORAGE_PREFIX + key); } catch (error) {}',
+          '    return true;',
+          '  }',
+          '  if (seedSession) {',
+          '    writeStore(SESSION_KEY, { token: "preview-session-token", account: "de***@example.com" });',
+          '  }',
+          '  function mask(raw) {',
+          '    var value = String(raw == null ? "" : raw).trim();',
+          '    if (!value) { return "已登录账号"; }',
+          '    if (window.__previewCore && typeof window.__previewCore.maskAccount === "function") {',
+          '      return window.__previewCore.maskAccount(value);',
+          '    }',
+          '    return value.length <= 2 ? value : value.slice(0, 2) + "***" + value.slice(-2);',
+          '  }',
+          '  function rpc(request) {',
+          '    if (scenario === "transport") { return delay(new Error("mock transport failure"), true); }',
+          '    if (scenario === "unauthorized") {',
+          '      return delay({ ok: false, code: "unauthorized", message: "Tapp API 凭据未配置或无效" });',
+          '    }',
+          '    if (request.action === "login") {',
+          '      if (scenario === "login-fail") {',
+          '        return delay({ ok: false, code: "login_failed", message: "账号或密码错误，请检查后重试" });',
+          '      }',
+          '      if (typeof request.account !== "string" || !request.account.trim() || typeof request.password !== "string" || !request.password) {',
+          '        return delay({ ok: false, code: "invalid_request", message: "请求不合法" });',
+          '      }',
+          '      return delay({ ok: true, session: "preview-session-token", account: mask(request.account) });',
+          '    }',
+          '    if (request.action === "me") {',
+          '      if (scenario === "restore-invalid") {',
+          '        return delay({ ok: false, code: "invalid_session", message: "登录已失效，请重新登录" });',
+          '      }',
+          '      var saved = readStore(SESSION_KEY);',
+          '      var savedAccount = saved && typeof saved.account === "string" && saved.account ? saved.account : "de***@example.com";',
+          '      return delay({ ok: true, account: savedAccount });',
+          '    }',
+          '    if (request.action === "step") {',
+          '      if (scenario === "step-invalid-session") {',
+          '        return delay({ ok: false, code: "invalid_session", message: "登录已失效，请重新登录" });',
+          '      }',
+          '      if (scenario === "step-fail") {',
+          '        return delay({ ok: false, code: "upstream_error", message: "修改步数失败，请稍后重试" });',
+          '      }',
+          '      if (typeof request.step !== "number" || request.step < 1 || request.step > 98000) {',
+          '        return delay({ ok: false, code: "invalid_request", message: "请求不合法" });',
+          '      }',
+          '      if (scenario === "step-no-message") { return delay({ ok: true, step: request.step, message: "" }); }',
+          '      return delay({ ok: true, step: request.step, message: "修改成功" });',
+          '    }',
+          '    if (request.action === "logout") {',
+          '      if (scenario === "logout-fail") { return delay(new Error("mock logout failure"), true); }',
+          '      return delay({ ok: true });',
+          '    }',
+          '    return delay({ ok: false, code: "invalid_request", message: "请求不合法" });',
+          '  }',
+          '  window.Tapp = {',
+          '    lifecycle: {',
+          '      onReady: function (fn) { fn(); },',
+          '      onDestroy: function (fn) { destroyCallbacks.push(fn); }',
+          '    },',
+          '    storage: {',
+          '      get: function (key) {',
+          '        if (scenario === "storage-fail") { return Promise.reject(new Error("mock storage denied")); }',
+          '        try { return Promise.resolve(readStore(key)); } catch (error) { return Promise.resolve(null); }',
+          '      },',
+          '      set: function (key, value) {',
+          '        if (scenario === "storage-fail") { throw new Error("mock storage denied"); }',
+          '        try { return Promise.resolve(writeStore(key, value)); } catch (error) { return Promise.resolve(false); }',
+          '      },',
+          '      remove: function (key) {',
+          '        if (scenario === "storage-fail") { return Promise.reject(new Error("mock storage denied")); }',
+          '        try { return Promise.resolve(removeStore(key)); } catch (error) { return Promise.resolve(false); }',
+          '      }',
+          '    },',
+          '    api: function (name, params) {',
+          '      if (name !== "rpc") { return Promise.reject(new Error("unknown api: " + name)); }',
+          '      var request = {};',
+          '      try { request = JSON.parse(params && params.payload ? params.payload : "{}"); } catch (error) { return Promise.resolve({ ok: false, code: "invalid_request", message: "请求不合法" }); }',
+          '      return rpc(request).then(function (response) {',
+          '        if (scenario === "stringify") { return JSON.stringify(response); }',
+          '        return response;',
+          '      });',
+          '    }',
+          '  };',
+          '  window.__previewDestroy = function () {',
+          '    destroyCallbacks.forEach(function (fn) { fn(); });',
+          '  };',
+          '})();'
+        ].join('\n');
+      }
+
+      function wrapCore(source) {
+        return [
+          'window.__previewCore = (function () {',
+          '  var module = { exports: {} };',
+          '  var exports = module.exports;',
+          source,
+          '  return module.exports;',
+          '})();'
+        ].join('\n');
+      }
+
+      function wrapPage(source) {
+        return [
+          'window.require = function (id) {',
+          '  if (id === "../core.js") { return window.__previewCore; }',
+          '  throw new Error("preview harness: unknown module " + id);',
+          '};',
+          'var module = { exports: {} };',
+          'var exports = module.exports;',
+          source
+        ].join('\n');
+      }
+
+      function escapeScript(source) {
+        return source.replace(/<\/script/gi, '<\\/script');
+      }
+
+      function buildSrcdoc(pageHtml, css, coreSource, pageSource) {
+        return [
+          '<!doctype html>',
+          '<html lang="zh-CN">',
+          '<head>',
+          '<meta charset="utf-8">',
+          '<meta name="viewport" content="width=device-width, initial-scale=1">',
+          '<style>' + hostCss() + '</style>',
+          '<style>' + css + '</style>',
+          '</head>',
+          '<body class="' + theme + '">',
+          '<div id="tapp-root">' + pageHtml + '</div>',
+          '<script>' + sdkStub() + '<\/script>',
+          '<script>' + escapeScript(wrapCore(coreSource)) + '<\/script>',
+          '<script>' + escapeScript(wrapPage(pageSource)) + '<\/script>',
+          '</body>',
+          '</html>'
+        ].join('\n');
+      }
+
+      function waitFor(check, timeoutMs) {
+        var started = Date.now();
+        return new Promise(function (resolve) {
+          (function poll() {
+            var done = false;
+            try {
+              done = !!check();
+            } catch (error) {
+              done = false;
+            }
+            if (done || Date.now() - started >= timeoutMs) {
+              resolve(done);
+              return;
+            }
+            window.setTimeout(poll, 50);
+          })();
+        });
+      }
+
+      function runDemo() {
+        if (demo === 'login') {
+          return Promise.resolve();
+        }
+        var doc = frame.contentDocument;
+        if (!doc) {
+          return Promise.resolve();
+        }
+        function visible(selector) {
+          var el = doc.querySelector(selector);
+          return !!(el && !el.hidden);
+        }
+        if (demo === 'restore' || demo === 'restore-invalid') {
+          return waitFor(function () {
+            return visible('[data-el="app-view"]') || visible('[data-el="login-error"]');
+          }, 3000);
+        }
+        if (demo !== 'dashboard' && demo !== 'success' && demo !== 'error') {
+          return Promise.resolve();
+        }
+        var account = doc.querySelector('[data-el="account"]');
+        var password = doc.querySelector('[data-el="password"]');
+        var loginBtn = doc.querySelector('[data-el="login-btn"]');
+        if (!account || !password || !loginBtn) {
+          return Promise.resolve();
+        }
+        account.value = 'demo@example.com';
+        password.value = 'preview-only';
+        account.dispatchEvent(new Event('input', { bubbles: true }));
+        password.dispatchEvent(new Event('input', { bubbles: true }));
+        loginBtn.click();
+        return waitFor(function () {
+          return visible('[data-el="app-view"]') || visible('[data-el="login-error"]');
+        }, 3000).then(function () {
+          if (demo !== 'success' || !visible('[data-el="app-view"]')) {
+            return null;
+          }
+          var submitBtn = doc.querySelector('[data-el="submit-btn"]');
+          if (submitBtn) {
+            submitBtn.click();
+          }
+          return waitFor(function () {
+            return visible('[data-el="step-message"]') || visible('[data-el="login-error"]');
+          }, 3000);
+        });
+      }
+
+      frame.addEventListener('load', function () {
+        applyTheme();
+        Promise.resolve(runDemo()).then(function () {
+          window.setTimeout(function () {
+            window.__previewReady = true;
+            document.documentElement.setAttribute('data-preview-ready', 'true');
+          }, 80);
+        });
+      });
+
+      Array.prototype.forEach.call(document.querySelectorAll('[data-theme]'), function (button) {
+        button.addEventListener('click', function () {
+          theme = button.getAttribute('data-theme');
+          applyTheme();
+        });
+      });
+
+      document.getElementById('reload-preview').addEventListener('click', function () {
+        window.location.reload();
+      });
+
+      Promise.all([
+        fetch('../page.html').then(function (response) { if (!response.ok) { throw new Error('page.html'); } return response.text(); }),
+        fetch('../styles.css').then(function (response) { if (!response.ok) { throw new Error('styles.css'); } return response.text(); }),
+        fetch('../core.js').then(function (response) { if (!response.ok) { throw new Error('core.js'); } return response.text(); }),
+        fetch('../page/index.js').then(function (response) { if (!response.ok) { throw new Error('page/index.js'); } return response.text(); })
+      ]).then(function (sources) {
+        frame.srcdoc = buildSrcdoc(sources[0], sources[1], sources[2], sources[3]);
+      }).catch(function (error) {
+        var stage = document.querySelector('.preview-stage');
+        stage.innerHTML = '<div class="preview-error">本地预览文件加载失败：' + String(error && error.message ? error.message : error) + '。请在 tapp/ 目录启动本地 HTTP 服务，不要直接双击文件打开。</div>';
+      });
+
+      updateThemeButtons();
+    })();
+  </script>
+</body>
+</html>

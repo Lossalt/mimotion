@@ -1,0 +1,671 @@
+/* 步数助手 Tapp — scoped to #tapp-root; host supplies the iframe, body theme class and #tapp-content scroll container. */
+
+#tapp-root {
+  --primary: #10b981;
+  --primary-dark: #059669;
+  --primary-soft: #d1fae5;
+  --primary-deep: #065f46;
+  --card: #ffffff;
+  --text: #1f2937;
+  --muted: #6b7280;
+  --border: #e5e7eb;
+  --input-bg: #f9fafb;
+  --input-focus-bg: #ffffff;
+  --danger: #ef4444;
+  --danger-bg: #fef2f2;
+  --danger-border: #fecaca;
+  --danger-text: #991b1b;
+  --success-bg: #ecfdf5;
+  --success-border: #a7f3d0;
+  --success-text: #065f46;
+  --shadow: 0 10px 30px rgba(16, 185, 129, 0.1);
+  --card-border: rgba(16, 185, 129, 0.1);
+  --page-bg: linear-gradient(135deg, #ecfdf5 0%, #f0fdf4 45%, #eff6ff 100%);
+  --glow-one: rgba(52, 211, 153, 0.5);
+  --glow-two: rgba(125, 211, 252, 0.34);
+  --radius: 18px;
+  --focus-ring: rgba(16, 185, 129, 0.3);
+  --strip-bg: rgba(255, 255, 255, 0.68);
+  --strip-border: rgba(16, 185, 129, 0.16);
+  --strip-text: #047857;
+
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body.dark #tapp-root {
+  --card: #171e1c;
+  --text: #f3f4f6;
+  --muted: #9ca3af;
+  --border: #2c3633;
+  --input-bg: #111716;
+  --input-focus-bg: #0e1412;
+  --danger-bg: rgba(127, 29, 29, 0.28);
+  --danger-border: rgba(248, 113, 113, 0.3);
+  --danger-text: #fca5a5;
+  --success-bg: rgba(6, 95, 70, 0.28);
+  --success-border: rgba(52, 211, 153, 0.24);
+  --success-text: #a7f3d0;
+  --shadow: 0 14px 34px rgba(0, 0, 0, 0.38);
+  --card-border: rgba(255, 255, 255, 0.07);
+  --page-bg: linear-gradient(155deg, #08110f 0%, #101817 48%, #0b1014 100%);
+  --glow-one: rgba(16, 185, 129, 0.3);
+  --glow-two: rgba(56, 189, 248, 0.16);
+  --focus-ring: rgba(52, 211, 153, 0.4);
+  --strip-bg: rgba(255, 255, 255, 0.055);
+  --strip-border: rgba(255, 255, 255, 0.09);
+  --strip-text: #a7f3d0;
+}
+
+#tapp-root *,
+#tapp-root *::before,
+#tapp-root *::after {
+  box-sizing: border-box;
+}
+
+#tapp-root [hidden] {
+  display: none !important;
+}
+
+#tapp-root button,
+#tapp-root input {
+  font: inherit;
+}
+
+#tapp-root button {
+  cursor: pointer;
+}
+
+#tapp-background {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  background: var(--page-bg);
+}
+
+#tapp-background .bg-glow {
+  position: absolute;
+  display: block;
+  border-radius: 50%;
+  filter: blur(56px);
+  pointer-events: none;
+}
+
+#tapp-background .bg-glow-one {
+  width: 280px;
+  height: 280px;
+  top: -110px;
+  left: -100px;
+  background: radial-gradient(circle, var(--glow-one) 0%, transparent 70%);
+}
+
+#tapp-background .bg-glow-two {
+  width: 320px;
+  height: 320px;
+  right: -130px;
+  bottom: -130px;
+  background: radial-gradient(circle, var(--glow-two) 0%, transparent 70%);
+}
+
+#tapp-content.page {
+  -webkit-overflow-scrolling: touch;
+}
+
+#tapp-root .container {
+  width: 100%;
+  max-width: 480px;
+  min-height: 100%;
+  margin: 0 auto;
+  padding: 22px 16px calc(28px + env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+}
+
+/* 顶部 */
+#tapp-root .hero {
+  padding: 8px 0 18px;
+  text-align: center;
+}
+
+#tapp-root .logo {
+  width: 64px;
+  height: 64px;
+  margin: 0 auto 12px;
+  border-radius: 18px;
+  background: linear-gradient(135deg, var(--primary), #34d399);
+  box-shadow: 0 10px 24px rgba(16, 185, 129, 0.28);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #ffffff;
+}
+
+#tapp-root .logo svg {
+  width: 36px;
+  height: 36px;
+}
+
+#tapp-root .title-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+#tapp-root h1 {
+  margin: 0;
+  font-size: 25px;
+  letter-spacing: 0.02em;
+  color: var(--text);
+}
+
+#tapp-root .badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--primary-soft);
+  color: var(--primary-deep);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+body.dark #tapp-root .badge {
+  background: rgba(16, 185, 129, 0.16);
+  color: #6ee7b7;
+}
+
+#tapp-root .subtitle {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+#tapp-root .preview-strip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  width: fit-content;
+  max-width: 100%;
+  margin: 0 auto 14px;
+  padding: 6px 12px;
+  border: 1px solid var(--strip-border);
+  border-radius: 999px;
+  background: var(--strip-bg);
+  color: var(--strip-text);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  text-align: center;
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+}
+
+#tapp-root .preview-dot {
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--primary);
+  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.15);
+}
+
+/* 卡片 */
+#tapp-root .card {
+  margin-bottom: 16px;
+  padding: 22px 18px;
+  border: 1px solid var(--card-border);
+  border-radius: var(--radius);
+  background: var(--card);
+  box-shadow: var(--shadow);
+}
+
+#tapp-root .card-title {
+  margin: 0 0 6px;
+  font-size: 17px;
+  color: var(--text);
+}
+
+#tapp-root .card-hint {
+  margin: 0 0 18px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+/* 表单 */
+#tapp-root .field {
+  margin-bottom: 15px;
+}
+
+#tapp-root .field label {
+  display: block;
+  margin-bottom: 7px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+#tapp-root .input-wrap {
+  position: relative;
+}
+
+#tapp-root .input-wrap .icon {
+  position: absolute;
+  left: 13px;
+  top: 50%;
+  width: 18px;
+  height: 18px;
+  color: #9ca3af;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+#tapp-root input[type="text"],
+#tapp-root input[type="password"],
+#tapp-root input[type="number"] {
+  width: 100%;
+  padding: 12px 13px;
+  border: 1.5px solid var(--border);
+  border-radius: 12px;
+  background: var(--input-bg);
+  color: var(--text);
+  font-size: 16px;
+  outline: none;
+  -webkit-appearance: none;
+  appearance: none;
+  transition: border-color 0.18s ease, box-shadow 0.18s ease, background 0.18s ease;
+}
+
+#tapp-root .input-wrap input {
+  padding-left: 40px;
+}
+
+#tapp-root input:focus {
+  border-color: var(--primary);
+  background: var(--input-focus-bg);
+  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.14);
+}
+
+#tapp-root input::placeholder {
+  color: #9ca3af;
+}
+
+#tapp-root input[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+
+#tapp-root input:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+#tapp-root input[type="number"] {
+  text-align: center;
+  color: var(--primary-dark);
+  font-size: 20px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+body.dark #tapp-root input[type="number"] {
+  color: #34d399;
+}
+
+#tapp-root input[type="number"]::-webkit-inner-spin-button,
+#tapp-root input[type="number"]::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+#tapp-root input[type="number"] {
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
+/* 按钮 */
+#tapp-root .btn {
+  width: 100%;
+  min-height: 48px;
+  padding: 13px 16px;
+  border: 0;
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: 16px;
+  font-weight: 700;
+  transition: transform 0.15s ease, box-shadow 0.15s ease, opacity 0.15s ease;
+}
+
+#tapp-root .btn:disabled {
+  opacity: 0.62;
+  cursor: not-allowed;
+  box-shadow: none;
+  transform: none;
+}
+
+#tapp-root .btn:focus-visible,
+#tapp-root .preset-btn:focus-visible,
+#tapp-root input[type="range"]:focus-visible {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+#tapp-root .btn-primary {
+  background: linear-gradient(135deg, var(--primary), var(--primary-dark));
+  color: #ffffff;
+  box-shadow: 0 6px 16px rgba(16, 185, 129, 0.32);
+}
+
+#tapp-root .btn-primary:not(:disabled):hover {
+  transform: translateY(-1px);
+  box-shadow: 0 8px 20px rgba(16, 185, 129, 0.36);
+}
+
+#tapp-root .btn-primary:not(:disabled):active {
+  transform: translateY(0);
+}
+
+#tapp-root .btn-ghost {
+  width: auto;
+  min-height: 36px;
+  padding: 7px 12px;
+  border: 1.5px solid var(--border);
+  border-radius: 10px;
+  background: var(--card);
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+#tapp-root .btn-ghost:hover {
+  border-color: var(--primary);
+  color: var(--primary-dark);
+}
+
+body.dark #tapp-root .btn-ghost:hover {
+  color: #6ee7b7;
+}
+
+#tapp-root .spinner {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  border: 2px solid rgba(255, 255, 255, 0.35);
+  border-top-color: #ffffff;
+  border-radius: 50%;
+  animation: tapp-spin 0.7s linear infinite;
+}
+
+@keyframes tapp-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* 消息 */
+#tapp-root .msg {
+  margin: 14px 0 0;
+  padding: 11px 13px;
+  border-radius: 12px;
+  font-size: 13.5px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+#tapp-root .msg-error {
+  border: 1px solid var(--danger-border);
+  background: var(--danger-bg);
+  color: var(--danger-text);
+}
+
+#tapp-root .msg-success {
+  border: 1px solid var(--success-border);
+  background: var(--success-bg);
+  color: var(--success-text);
+}
+
+#tapp-root .app-message {
+  margin: -6px 0 16px;
+}
+
+#tapp-root .notice {
+  margin: 14px 0 0;
+  padding-top: 14px;
+  border-top: 1px dashed var(--border);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.65;
+}
+
+body.dark #tapp-root .notice {
+  color: #818a92;
+}
+
+/* 登录后 */
+#tapp-root .user-bar {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  margin-bottom: 18px;
+}
+
+#tapp-root .avatar {
+  width: 42px;
+  height: 42px;
+  flex: none;
+  border-radius: 50%;
+  background: linear-gradient(135deg, var(--primary), #34d399);
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+#tapp-root .avatar svg {
+  width: 22px;
+  height: 22px;
+}
+
+#tapp-root .user-info {
+  flex: 1;
+  min-width: 0;
+}
+
+#tapp-root .user-name {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+#tapp-root .user-account {
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#tapp-root .step-display {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 0 4px;
+}
+
+#tapp-root .step-number {
+  color: var(--primary);
+  font-size: 52px;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+body.dark #tapp-root .step-number {
+  color: #34d399;
+}
+
+#tapp-root .step-unit {
+  color: var(--muted);
+  font-size: 16px;
+  font-weight: 600;
+}
+
+#tapp-root .step-label {
+  margin: 8px 0 14px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+#tapp-root .step-slider {
+  display: block;
+  width: 100%;
+  height: 32px;
+  margin: 0 0 16px;
+  accent-color: var(--primary);
+  cursor: pointer;
+}
+
+#tapp-root .step-slider:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+#tapp-root .preset-row {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 18px;
+}
+
+#tapp-root .preset-btn {
+  padding: 9px 4px;
+  border: 1.5px solid var(--border);
+  border-radius: 10px;
+  background: var(--input-bg);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+}
+
+#tapp-root .preset-btn:hover {
+  border-color: var(--primary);
+  color: var(--primary-dark);
+}
+
+body.dark #tapp-root .preset-btn:hover {
+  color: #6ee7b7;
+}
+
+#tapp-root .preset-btn.is-active {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  color: var(--primary-deep);
+}
+
+body.dark #tapp-root .preset-btn.is-active {
+  border-color: rgba(52, 211, 153, 0.55);
+  background: rgba(16, 185, 129, 0.16);
+  color: #a7f3d0;
+}
+
+#tapp-root .preset-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+#tapp-root .step-input-field {
+  margin-bottom: 16px;
+}
+
+#tapp-root .step-input-field label {
+  text-align: center;
+}
+
+#tapp-root .sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+#tapp-root .footer {
+  margin-top: auto;
+  padding: 12px 4px 0;
+  text-align: center;
+  color: #9ca3af;
+  font-size: 11.5px;
+  line-height: 1.7;
+}
+
+body.dark #tapp-root .footer {
+  color: #6b7280;
+}
+
+#tapp-root .footer p {
+  margin: 0;
+}
+
+#tapp-root .footer p + p {
+  margin-top: 4px;
+}
+
+@media (max-width: 360px) {
+  #tapp-root .container {
+    padding-left: 14px;
+    padding-right: 14px;
+  }
+
+  #tapp-root .card {
+    padding: 18px 14px;
+  }
+
+  #tapp-root .step-number {
+    font-size: 44px;
+  }
+
+  #tapp-root .preset-row {
+    gap: 6px;
+  }
+
+  #tapp-root .preset-btn {
+    padding: 9px 2px;
+    font-size: 12px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #tapp-root *,
+  #tapp-root *::before,
+  #tapp-root *::after {
+    transition-duration: 0.001ms !important;
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+  }
+
+  #tapp-root .spinner {
+    animation: none;
+  }
+}

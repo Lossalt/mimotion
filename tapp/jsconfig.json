@@ -1,0 +1,17 @@
+{
+  "compilerOptions": {
+    "checkJs": true,
+    "noEmit": true,
+    "target": "ES2025",
+    "lib": [
+      "ES2025",
+      "DOM"
+    ],
+    "maxNodeModuleJsDepth": 0
+  },
+  "include": [
+    "*.js",
+    "**/*.js",
+    "types/**/*.d.ts"
+  ]
+}
