@@ -1,0 +1,21 @@
+#!/bin/bash
+# 升级后回调：保留已保存端口与密钥，仅做幂等检查并在缺失时补齐。
+# 复用 install_callback 的校验/生成逻辑，但把已有 port 作为 wizard_port 注入，避免升级改变端口。
+set -u
+CMD_DIR="$(cd "$(dirname "$0")" && pwd)"
+PORT_FILE="${TRIM_PKGETC:+${TRIM_PKGETC}/port}"
+
+if [ -n "$PORT_FILE" ] && [ -r "$PORT_FILE" ]; then
+    saved_port="$(tr -d '[:space:]' < "$PORT_FILE" 2>/dev/null)" || saved_port=""
+    if [ -n "$saved_port" ]; then
+        export wizard_port="$saved_port"
+    fi
+elif [ -n "${TRIM_SERVICE_PORT:-}" ]; then
+    export wizard_port="$TRIM_SERVICE_PORT"
+fi
+
+if [ ! -f "${CMD_DIR}/install_callback" ]; then
+    printf '%s\n' "升级失败：找不到 ${CMD_DIR}/install_callback。" >&2
+    exit 1
+fi
+exec bash "${CMD_DIR}/install_callback"

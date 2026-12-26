@@ -11,3 +11,7 @@ venv/
 .pytest_cache/
 *.pyc
 *.pyo
+
+# fnOS FPK 构建产物
+fpk/.build/
+fpk/dist/

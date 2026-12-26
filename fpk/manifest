@@ -1,0 +1,16 @@
+appname = mimotion
+version = 0.1.1
+display_name = 步数助手
+desc = Zepp Life 步数修改的 Web 与 API 服务
+platform = x86
+source = thirdparty
+maintainer = Lossalt
+maintainer_url = https://github.com/Lossalt/mimotion
+os_min_version = 1.2.1200
+service_port = ${wizard_port}
+desktop_uidir = ui
+desktop_applaunchname = mimotion.main
+checkport = true
+ctl_stop = true
+disable_authorization_path = true
+install_dep_apps = python312

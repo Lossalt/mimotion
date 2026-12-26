@@ -1,0 +1,8 @@
+#!/bin/bash
+# 卸载前：尽力停止本应用服务。fnOS 通常也会单独调用 main stop，这里做幂等兜底。
+set -u
+CMD_DIR="$(cd "$(dirname "$0")" && pwd)"
+if [ -f "${CMD_DIR}/main" ]; then
+    bash "${CMD_DIR}/main" stop >/dev/null 2>&1 || true
+fi
+exit 0

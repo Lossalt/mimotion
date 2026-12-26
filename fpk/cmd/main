@@ -1,0 +1,377 @@
+#!/bin/bash
+# 步数助手生命周期脚本：start / stop / status。
+# 只管理本应用目录下由本脚本写入 PID 文件的 uvicorn 进程；不使用全局 pkill。
+set -u
+umask 077
+
+APP_NAME="${TRIM_APPNAME:-mimotion}"
+BASE_DIR="${TRIM_APPDEST:-}"
+ETC_DIR="${TRIM_PKGETC:-}"
+VAR_DIR="${TRIM_PKGVAR:-}"
+TMP_DIR="${TRIM_PKGTMP:-}"
+PYTHON_BIN="/var/apps/python312/target/bin/python3"
+
+PID_FILE=""
+LOG_FILE=""
+PORT_FILE=""
+ENV_FILE=""
+if [ -n "$VAR_DIR" ]; then
+    PID_FILE="${VAR_DIR}/mimotion.pid"
+    LOG_FILE="${VAR_DIR}/mimotion.log"
+fi
+if [ -n "$ETC_DIR" ]; then
+    PORT_FILE="${ETC_DIR}/port"
+    ENV_FILE="${ETC_DIR}/app.env"
+fi
+
+BASE_REAL=""
+if [ -n "$BASE_DIR" ] && [ -d "$BASE_DIR" ]; then
+    BASE_REAL="$(cd "$BASE_DIR" 2>/dev/null && pwd -P)" || BASE_REAL=""
+fi
+
+PORT=""
+PID=""
+child_pid=""
+
+log_msg() {
+    [ -n "$LOG_FILE" ] || return 0
+    mkdir -p "$VAR_DIR" 2>/dev/null || true
+    printf '%s - %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$1" >> "$LOG_FILE" 2>/dev/null || true
+}
+
+fail() {
+    printf '%s\n' "$1" >&2
+    log_msg "ERROR: $1"
+    if [ -n "${TRIM_TEMP_LOGFILE:-}" ]; then
+        mkdir -p "$(dirname "$TRIM_TEMP_LOGFILE")" 2>/dev/null || true
+        printf '%s\n' "$1" >> "$TRIM_TEMP_LOGFILE" 2>/dev/null || true
+    fi
+    exit 1
+}
+
+valid_port() {
+    local p="$1"
+    case "$p" in
+        ''|0*|*[!0-9]*) return 1 ;;
+    esac
+    [ "${#p}" -ge 4 ] && [ "${#p}" -le 5 ] || return 1
+    [ "$p" -ge 1024 ] && [ "$p" -le 65535 ]
+}
+
+resolve_port() {
+    local value=""
+    if [ -n "${TRIM_SERVICE_PORT:-}" ]; then
+        PORT="$TRIM_SERVICE_PORT"
+    else
+        [ -n "$PORT_FILE" ] && [ -r "$PORT_FILE" ] || fail "未设置 TRIM_SERVICE_PORT，且无法读取端口文件：${PORT_FILE:-（TRIM_PKGETC 未设置）}。请重新安装应用并设置端口。"
+        value="$(tr -d '[:space:]' < "$PORT_FILE" 2>/dev/null)" || value=""
+        [ -n "$value" ] || fail "端口文件为空或不可读：${PORT_FILE}。请在安装向导中重新设置端口。"
+        PORT="$value"
+    fi
+    if ! valid_port "$PORT"; then
+        fail "服务端口无效：必须是 1024–65535 之间的整数（来自 TRIM_SERVICE_PORT 或 ${PORT_FILE}）。"
+    fi
+}
+
+read_pid() {
+    local value=""
+    [ -n "$PID_FILE" ] && [ -r "$PID_FILE" ] || return 1
+    value="$(tr -d '[:space:]' < "$PID_FILE" 2>/dev/null)" || value=""
+    case "$value" in
+        ''|*[!0-9]*) return 1 ;;
+    esac
+    [ "$value" -gt 1 ] 2>/dev/null || return 1
+    PID="$value"
+    return 0
+}
+
+# 判断进程是否属于本应用：命令行是 uvicorn web.app:app，且工作目录是 TRIM_APPDEST 的真实路径。
+# 这样即使 PID 被复用，也不会误杀其他进程。
+pid_is_ours() {
+    local pid="$1" cmdline="" cwd=""
+    case "$pid" in
+        ''|*[!0-9]*) return 1 ;;
+    esac
+    [ "$pid" -gt 1 ] 2>/dev/null || return 1
+    [ -n "$BASE_REAL" ] || return 1
+    kill -0 "$pid" 2>/dev/null || return 1
+    [ -r "/proc/$pid/cmdline" ] || return 1
+    cmdline="$(tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null)" || cmdline=""
+    [ -n "$cmdline" ] || return 1
+    case "$cmdline" in
+        *"uvicorn"*"web.app:app"*) ;;
+        *) return 1 ;;
+    esac
+    cwd="$(readlink "/proc/$pid/cwd" 2>/dev/null)" || cwd=""
+    [ -n "$cwd" ] && [ "$cwd" = "$BASE_REAL" ] || return 1
+    return 0
+}
+
+process_alive() {
+    local pid="$1"
+    case "$pid" in
+        ''|*[!0-9]*) return 1 ;;
+    esac
+    kill -0 "$pid" 2>/dev/null || return 1
+    # 不能依据 /proc/pid/cmdline 是否为空判活：fork 后 exec 前的极短窗口里它可能为空，
+    # 会让启动等待误判“进程已退出”。只排除真正的僵尸进程（State: Z）。
+    if [ -r "/proc/$pid/status" ] && grep -q '^State:[[:space:]]*Z' "/proc/$pid/status" 2>/dev/null; then
+        return 1
+    fi
+    return 0
+}
+
+status_quiet() {
+    if ! read_pid; then
+        [ -n "$PID_FILE" ] && rm -f "$PID_FILE" 2>/dev/null || true
+        return 1
+    fi
+    if pid_is_ours "$PID"; then
+        return 0
+    fi
+    rm -f "$PID_FILE" 2>/dev/null || true
+    return 1
+}
+
+load_env_file() {
+    local file="$1" line key value
+    [ -r "$file" ] || return 1
+    while IFS= read -r line || [ -n "$line" ]; do
+        line="${line%$'\r'}"
+        case "$line" in
+            ''|'#'*) continue ;;
+        esac
+        case "$line" in
+            *=*) ;;
+            *) continue ;;
+        esac
+        key="${line%%=*}"
+        value="${line#*=}"
+        case "$key" in
+            WEB_SECRET_KEY|WEB_SESSION_SECRET)
+                export "$key=$value"
+                ;;
+        esac
+    done < "$file"
+    return 0
+}
+
+port_is_free() {
+    "$PYTHON_BIN" - "$PORT" <<'PY' >/dev/null 2>&1
+import socket
+import sys
+
+sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+try:
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    sock.bind(("0.0.0.0", int(sys.argv[1])))
+except OSError:
+    sys.exit(1)
+finally:
+    sock.close()
+sys.exit(0)
+PY
+}
+
+health_check() {
+    if command -v curl >/dev/null 2>&1; then
+        curl -fsS --max-time 1 "http://127.0.0.1:${PORT}/healthz" >/dev/null 2>&1
+    else
+        "$PYTHON_BIN" - "$PORT" <<'PY' >/dev/null 2>&1
+import sys
+import urllib.request
+
+try:
+    with urllib.request.urlopen(f"http://127.0.0.1:{sys.argv[1]}/healthz", timeout=1) as resp:
+        sys.exit(0 if resp.status == 200 else 1)
+except Exception:
+    sys.exit(1)
+PY
+    fi
+}
+
+wait_ready() {
+    local start="$SECONDS"
+    while [ $((SECONDS - start)) -lt 20 ]; do
+        if ! process_alive "$child_pid"; then
+            return 1
+        fi
+        if health_check; then
+            # 稍等再确认一次存活，避免其他进程恰好占用端口时产生假阳性。
+            sleep 0.5
+            if process_alive "$child_pid" && health_check; then
+                return 0
+            fi
+            if ! process_alive "$child_pid"; then
+                return 1
+            fi
+        fi
+        sleep 0.5
+    done
+    if ! process_alive "$child_pid"; then
+        return 1
+    fi
+    return 2
+}
+
+preflight_common() {
+    [ -n "$BASE_DIR" ] || fail "TRIM_APPDEST 未设置，无法定位应用目录。"
+    [ -d "$BASE_DIR" ] || fail "应用目录不存在：${BASE_DIR}。请检查安装卷是否在线。"
+    [ -n "$BASE_REAL" ] || fail "无法解析应用目录的真实路径：${BASE_DIR}。"
+    [ -n "$ETC_DIR" ] || fail "TRIM_PKGETC 未设置。"
+    [ -d "$ETC_DIR" ] || fail "配置目录不存在：${ETC_DIR}。"
+    [ -n "$VAR_DIR" ] || fail "TRIM_PKGVAR 未设置。"
+    [ -n "$TMP_DIR" ] || fail "TRIM_PKGTMP 未设置。"
+    if ! mkdir -p "$VAR_DIR" "$TMP_DIR" 2>/dev/null; then
+        fail "无法创建数据目录或临时目录：${VAR_DIR} ${TMP_DIR}。请检查目录权限。"
+    fi
+    [ -f "$BASE_DIR/web/app.py" ] || fail "应用文件缺失：${BASE_DIR}/web/app.py。请重新安装「步数助手」。"
+    [ -d "$BASE_DIR/vendor/fastapi" ] || fail "应用依赖缺失：${BASE_DIR}/vendor/fastapi。请重新安装「步数助手」。"
+    [ -d "$BASE_DIR/vendor/uvicorn" ] || fail "应用依赖缺失：${BASE_DIR}/vendor/uvicorn。请重新安装「步数助手」。"
+    if [ ! -x "$PYTHON_BIN" ]; then
+        fail "未找到 Python 3.12 运行时：${PYTHON_BIN}。请确认依赖应用 python312 已安装并启用。"
+    fi
+}
+
+load_secrets() {
+    [ -n "$ENV_FILE" ] && [ -r "$ENV_FILE" ] || fail "应用密钥文件不存在或不可读：${ENV_FILE:-（TRIM_PKGETC 未设置）}。请重新安装应用以生成密钥，或从备份恢复 app.env。"
+    load_env_file "$ENV_FILE" || fail "无法读取应用密钥文件：${ENV_FILE}。"
+    [ -n "${WEB_SECRET_KEY:-}" ] || fail "应用密钥文件缺少 WEB_SECRET_KEY：${ENV_FILE}。请重新安装应用以生成密钥。"
+    [ -n "${WEB_SESSION_SECRET:-}" ] || fail "应用密钥文件缺少 WEB_SESSION_SECRET：${ENV_FILE}。请重新安装应用以生成密钥。"
+}
+
+start_process() {
+    preflight_common
+
+    if status_quiet; then
+        log_msg "服务已在运行（pid=${PID}），无需重复启动"
+        return 0
+    fi
+
+    resolve_port
+    load_secrets
+
+    if ! port_is_free; then
+        fail "端口 ${PORT} 已被占用或无法监听。请在安装向导/配置中更换端口后重试（日志：${LOG_FILE}）。"
+    fi
+
+    cd "$BASE_DIR" || fail "无法进入应用目录：${BASE_DIR}。"
+
+    export PYTHONPATH="${BASE_DIR}:${BASE_DIR}/vendor"
+    export WEB_HOST="0.0.0.0"
+    export WEB_PORT="$PORT"
+    export WEB_DB_PATH="${VAR_DIR}/mimotion.db"
+    export WEB_COOKIE_SECURE="false"
+    export PYTHONUNBUFFERED="1"
+    export PYTHONDONTWRITEBYTECODE="1"
+    export TMPDIR="$TMP_DIR"
+
+    log_msg "启动 uvicorn：端口=${PORT} 应用目录=${BASE_DIR} 数据库=${WEB_DB_PATH}"
+
+    nohup "$PYTHON_BIN" -m uvicorn web.app:app --host 0.0.0.0 --port "$PORT" >> "$LOG_FILE" 2>&1 < /dev/null &
+    child_pid=$!
+    if ! printf '%s\n' "$child_pid" > "$PID_FILE"; then
+        kill -TERM "$child_pid" 2>/dev/null || true
+        fail "无法写入 PID 文件：${PID_FILE}。已终止刚启动的进程。"
+    fi
+    chmod 600 "$PID_FILE" 2>/dev/null || true
+
+    wait_ready
+    ready_rc=$?
+    if [ "$ready_rc" -eq 0 ]; then
+        log_msg "启动成功：pid=${child_pid}，端口=${PORT}"
+        printf '步数助手已启动（端口 %s，PID %s）。\n' "$PORT" "$child_pid"
+        return 0
+    fi
+
+    if [ "$ready_rc" -eq 1 ]; then
+        reason="进程在启动阶段退出"
+    else
+        reason="20 秒内 /healthz 未就绪（启动超时）"
+    fi
+    tail_log="$(tail -n 12 "$LOG_FILE" 2>/dev/null)"
+    log_msg "启动失败：${reason}，pid=${child_pid}，端口=${PORT}"
+
+    kill -TERM "$child_pid" 2>/dev/null || true
+    waited=0
+    while [ "$waited" -lt 5 ] && process_alive "$child_pid"; do
+        sleep 1
+        waited=$((waited + 1))
+    done
+    if process_alive "$child_pid"; then
+        kill -KILL "$child_pid" 2>/dev/null || true
+        sleep 1
+    fi
+    rm -f "$PID_FILE" 2>/dev/null || true
+
+    err="步数助手启动失败：${reason}（端口 ${PORT}）。请查看日志：${LOG_FILE}"
+    if [ -n "$tail_log" ]; then
+        err="${err}"$'\n'"最近日志："$'\n'"${tail_log}"
+    fi
+    fail "$err"
+}
+
+stop_process() {
+    if [ -z "$VAR_DIR" ] || [ -z "$PID_FILE" ]; then
+        return 0
+    fi
+    if ! read_pid; then
+        rm -f "$PID_FILE" 2>/dev/null || true
+        log_msg "未找到有效 PID 文件，服务视为已停止"
+        return 0
+    fi
+    if [ -z "$BASE_REAL" ]; then
+        fail "无法解析应用目录（TRIM_APPDEST=${BASE_DIR:-未设置}），为避免误杀已拒绝发送信号。"
+    fi
+    if ! pid_is_ours "$PID"; then
+        log_msg "PID ${PID} 不属于本应用或已退出，不发送信号，清理 PID 文件"
+        rm -f "$PID_FILE" 2>/dev/null || true
+        return 0
+    fi
+
+    log_msg "停止服务：pid=${PID}（TERM）"
+    kill -TERM "$PID" 2>/dev/null || true
+    waited=0
+    while [ "$waited" -lt 10 ]; do
+        if ! pid_is_ours "$PID"; then
+            rm -f "$PID_FILE" 2>/dev/null || true
+            log_msg "服务已停止：pid=${PID}"
+            return 0
+        fi
+        sleep 1
+        waited=$((waited + 1))
+    done
+
+    log_msg "服务未在 10 秒内退出，发送 KILL：pid=${PID}"
+    kill -KILL "$PID" 2>/dev/null || true
+    sleep 1
+    if pid_is_ours "$PID"; then
+        log_msg "ERROR: 无法终止进程 pid=${PID}"
+        return 1
+    fi
+    rm -f "$PID_FILE" 2>/dev/null || true
+    log_msg "服务已停止（KILL 后确认）：pid=${PID}"
+    return 0
+}
+
+case "${1:-}" in
+    start)
+        start_process
+        ;;
+    stop)
+        stop_process
+        ;;
+    status)
+        if [ -z "$VAR_DIR" ] || [ -z "$PID_FILE" ] || [ -z "$BASE_REAL" ]; then
+            exit 3
+        fi
+        if status_quiet; then
+            exit 0
+        fi
+        exit 3
+        ;;
+    *)
+        printf '用法：%s {start|stop|status}\n' "$0" >&2
+        exit 1
+        ;;
+esac

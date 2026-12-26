@@ -1,0 +1,121 @@
+#!/bin/bash
+# 安装后回调：校验并保存向导端口；首次安装生成应用密钥。
+# 不改动用户数据；如 app.env 已存在则保留已有密钥；任何情况下都不把密钥写入日志或标准输出。
+set -u
+umask 077
+
+ETC_DIR="${TRIM_PKGETC:-}"
+VAR_DIR="${TRIM_PKGVAR:-}"
+TMP_DIR="${TRIM_PKGTMP:-}"
+PORT_FILE="${ETC_DIR:+${ETC_DIR}/port}"
+ENV_FILE="${ETC_DIR:+${ETC_DIR}/app.env}"
+LOG_FILE="${VAR_DIR:+${VAR_DIR}/install.log}"
+
+log_msg() {
+    [ -n "$LOG_FILE" ] || return 0
+    mkdir -p "$VAR_DIR" 2>/dev/null || true
+    printf '%s - %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$1" >> "$LOG_FILE" 2>/dev/null || true
+}
+
+fail() {
+    printf '%s\n' "$1" >&2
+    if [ -n "${TRIM_TEMP_LOGFILE:-}" ]; then
+        mkdir -p "$(dirname "$TRIM_TEMP_LOGFILE")" 2>/dev/null || true
+        printf '%s\n' "$1" >> "$TRIM_TEMP_LOGFILE" 2>/dev/null || true
+    fi
+    log_msg "ERROR: $1"
+    exit 1
+}
+
+valid_port() {
+    local p="$1"
+    case "$p" in
+        ''|0*|*[!0-9]*) return 1 ;;
+    esac
+    [ "${#p}" -ge 4 ] && [ "${#p}" -le 5 ] || return 1
+    [ "$p" -ge 1024 ] && [ "$p" -le 65535 ]
+}
+
+if [ -z "$ETC_DIR" ] || [ -z "$VAR_DIR" ] || [ -z "$TMP_DIR" ]; then
+    fail "安装环境不完整：缺少 TRIM_PKGETC、TRIM_PKGVAR 或 TRIM_PKGTMP。"
+fi
+
+PORT="${wizard_port:-}"
+if [ -z "$PORT" ]; then
+    PORT="8789"
+    log_msg "未收到 wizard_port，使用默认端口 8789"
+fi
+if ! valid_port "$PORT"; then
+    fail "wizard_port 无效：端口必须是 1024–65535 之间的整数。"
+fi
+
+if ! mkdir -p "$ETC_DIR" "$VAR_DIR" "$TMP_DIR"; then
+    fail "无法创建应用配置或数据目录。"
+fi
+
+# 原子写入端口文件，避免其他脚本读到半截内容。
+port_tmp="$(mktemp "${ETC_DIR}/.port.XXXXXX")" || fail "无法在配置目录创建临时文件：${ETC_DIR}"
+if ! printf '%s\n' "$PORT" > "$port_tmp"; then
+    rm -f "$port_tmp"
+    fail "无法写入端口文件：${PORT_FILE}"
+fi
+chmod 644 "$port_tmp" 2>/dev/null || true
+if ! mv -f "$port_tmp" "$PORT_FILE"; then
+    rm -f "$port_tmp"
+    fail "无法保存端口文件：${PORT_FILE}"
+fi
+log_msg "已保存服务端口：${PORT}"
+
+# 首次安装生成密钥；已存在则保留，升级/重装不会改变已登录会话和加密数据。
+if [ -f "$ENV_FILE" ]; then
+    chmod 600 "$ENV_FILE" 2>/dev/null || true
+    log_msg "app.env 已存在，保留已有密钥"
+else
+    if ! command -v openssl >/dev/null 2>&1; then
+        fail "系统缺少 openssl，无法生成应用密钥。"
+    fi
+
+    secret_key="$(openssl rand -base64 32)" || fail "生成 WEB_SECRET_KEY 失败。"
+    session_secret="$(openssl rand -hex 32)" || fail "生成 WEB_SESSION_SECRET 失败。"
+    secret_key="${secret_key//$'\r'/}"
+    secret_key="${secret_key//$'\n'/}"
+    session_secret="${session_secret//$'\r'/}"
+    session_secret="${session_secret//$'\n'/}"
+
+    # 只做合法性检查，绝不输出值。
+    case "$secret_key" in
+        ''|*[!A-Za-z0-9+/=]*) fail "生成的 WEB_SECRET_KEY 格式异常。" ;;
+    esac
+    case "$session_secret" in
+        ''|*[!0-9a-f]*) fail "生成的 WEB_SESSION_SECRET 格式异常。" ;;
+    esac
+    if [ "${#secret_key}" -ne 44 ] || [ "${#session_secret}" -ne 64 ]; then
+        fail "生成的密钥长度异常。"
+    fi
+
+    env_tmp="$(mktemp "${ETC_DIR}/.app.env.XXXXXX")" || fail "无法在配置目录创建密钥临时文件。"
+    chmod 600 "$env_tmp" 2>/dev/null || { rm -f "$env_tmp"; fail "无法设置密钥临时文件权限。"; }
+    if ! printf 'WEB_SECRET_KEY=%s\nWEB_SESSION_SECRET=%s\n' "$secret_key" "$session_secret" > "$env_tmp"; then
+        rm -f "$env_tmp"
+        fail "无法写入密钥文件：${ENV_FILE}"
+    fi
+    if ! mv -f "$env_tmp" "$ENV_FILE"; then
+        rm -f "$env_tmp"
+        fail "无法保存密钥文件：${ENV_FILE}"
+    fi
+    unset secret_key session_secret
+    chmod 600 "$ENV_FILE" 2>/dev/null || true
+    log_msg "已生成 app.env（WEB_SECRET_KEY / WEB_SESSION_SECRET，权限 600）"
+fi
+
+# fnOS 通常以 root 执行安装脚本；把新建目录与文件交给应用运行用户。
+if [ "$(id -u)" -eq 0 ] && [ -n "${TRIM_USERNAME:-}" ]; then
+    group="${TRIM_GROUPNAME:-$TRIM_USERNAME}"
+    chown "$TRIM_USERNAME:$group" "$PORT_FILE" 2>/dev/null || log_msg "WARN: 无法设置端口文件属主"
+    chown "$TRIM_USERNAME:$group" "$ENV_FILE" 2>/dev/null || log_msg "WARN: 无法设置密钥文件属主"
+    chown -R "$TRIM_USERNAME:$group" "$VAR_DIR" "$TMP_DIR" 2>/dev/null || log_msg "WARN: 无法设置数据/临时目录属主"
+    chown "$TRIM_USERNAME:$group" "$ETC_DIR" 2>/dev/null || true
+fi
+
+printf '安装回调完成：服务端口已保存为 %s。\n' "$PORT"
+exit 0

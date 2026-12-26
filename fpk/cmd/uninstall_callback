@@ -1,0 +1,4 @@
+#!/bin/bash
+# 卸载后回调：故意不删除数据与密钥，便于重装后继续使用；如需清理请手动删除
+# /vol{n}/@appdata/mimotion 与 /vol{n}/@appconf/mimotion。
+exit 0
