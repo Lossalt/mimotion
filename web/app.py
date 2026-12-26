@@ -27,7 +27,12 @@ from pydantic import BaseModel, ConfigDict, Field
 from starlette.middleware.sessions import SessionMiddleware
 from starlette.responses import Response
 
-from .config import SESSION_COOKIE_NAME, Settings, load_settings
+from .config import (
+    SESSION_COOKIE_NAME,
+    Settings,
+    load_settings,
+    resolve_tapp_api_key,
+)
 from .security import (
     InvalidAccountError,
     TokenCipherError,
@@ -37,6 +42,7 @@ from .security import (
     normalize_account,
 )
 from .storage import TokenStore
+from .tapp_api import TappRpcHandler
 from .zepp_service import (
     ZeppLoginError,
     ZeppService,
@@ -171,7 +177,18 @@ def create_app(settings: Settings | None = None, service: ZeppService | None = N
 
     store = TokenStore(settings.db_path)
     rate_limiter = RateLimiter(settings.rate_window_seconds)
+    tapp_rate_limiter = RateLimiter(settings.rate_window_seconds)
     account_locks = AccountLocks()
+    # Tapp 共享 key：load_settings 已解析；测试/注入式 Settings 缺省时在此读取/生成。
+    tapp_api_key = resolve_tapp_api_key(settings)
+    tapp_rpc_handler = TappRpcHandler(
+        settings=settings,
+        store=store,
+        zepp_service=zepp_service,
+        account_locks=account_locks,
+        rate_limiter=tapp_rate_limiter,
+        api_key=tapp_api_key,
+    )
 
     app = FastAPI(
         title="步数助手（个人版）",
@@ -184,6 +201,9 @@ def create_app(settings: Settings | None = None, service: ZeppService | None = N
     app.state.store = store
     app.state.zepp_service = zepp_service
     app.state.rate_limiter = rate_limiter
+    app.state.tapp_rate_limiter = tapp_rate_limiter
+    app.state.tapp_api_key = tapp_api_key
+    app.state.tapp_rpc = tapp_rpc_handler
     app.state.account_locks = account_locks
 
     app.add_middleware(
@@ -266,6 +286,11 @@ def create_app(settings: Settings | None = None, service: ZeppService | None = N
         return True
 
     # -- API ----------------------------------------------------------------
+    @app.post("/api/tapp/rpc", include_in_schema=False)
+    async def tapp_rpc(request: Request) -> JSONResponse:
+        """Myriad Tapp RPC：所有结果（含鉴权/限流失败）都是 HTTP 200 + JSON。"""
+        return await tapp_rpc_handler.handle(request)
+
     @app.get("/api/me")
     def me(request: Request) -> Any:
         account_key = _session_account(request)

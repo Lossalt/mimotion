@@ -1,4 +1,4 @@
-"""SQLite 令牌存储：只保存加密后的令牌 JSON，不保存密码。"""
+"""SQLite 存储：只保存加密后的 Zepp 令牌与会话令牌哈希，不保存密码。"""
 
 from __future__ import annotations
 
@@ -9,11 +9,22 @@ from pathlib import Path
 from typing import Iterator
 
 
-_SCHEMA = """
+_ACCOUNTS_SCHEMA = """
 CREATE TABLE IF NOT EXISTS accounts (
     account_key TEXT PRIMARY KEY,
     payload_enc TEXT NOT NULL,
     updated_at TEXT NOT NULL
+)
+"""
+
+# Myriad Tapp 会话：只保存随机会话 token 的 SHA-256 哈希，不保存 token 原文。
+_TAPP_SESSIONS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS tapp_sessions (
+    token_hash TEXT PRIMARY KEY,
+    account_key TEXT NOT NULL,
+    myriad_user TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL
 )
 """
 
@@ -30,7 +41,8 @@ class TokenStore:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         with self._connect() as conn:
             conn.execute("PRAGMA journal_mode=WAL")
-            conn.execute(_SCHEMA)
+            conn.execute(_ACCOUNTS_SCHEMA)
+            conn.execute(_TAPP_SESSIONS_SCHEMA)
 
     @contextmanager
     def _connect(self) -> Iterator[sqlite3.Connection]:
@@ -77,3 +89,47 @@ class TokenStore:
         with self._connect() as conn:
             cursor = conn.execute("DELETE FROM accounts WHERE account_key = ?", (account_key,))
         return cursor.rowcount > 0
+
+    # -- Myriad Tapp 会话（只存 SHA-256 哈希） -------------------------------
+    def create_tapp_session(
+        self,
+        token_hash: str,
+        account_key: str,
+        myriad_user: str,
+        created_at: str,
+        expires_at: str,
+    ) -> None:
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO tapp_sessions
+                    (token_hash, account_key, myriad_user, created_at, expires_at)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (token_hash, account_key, myriad_user, created_at, expires_at),
+            )
+
+    def get_tapp_session(self, token_hash: str) -> dict[str, str] | None:
+        with self._connect() as conn:
+            row = conn.execute(
+                """
+                SELECT token_hash, account_key, myriad_user, created_at, expires_at
+                FROM tapp_sessions WHERE token_hash = ?
+                """,
+                (token_hash,),
+            ).fetchone()
+        return dict(row) if row is not None else None
+
+    def delete_tapp_session(self, token_hash: str) -> bool:
+        with self._connect() as conn:
+            cursor = conn.execute(
+                "DELETE FROM tapp_sessions WHERE token_hash = ?", (token_hash,)
+            )
+        return cursor.rowcount > 0
+
+    def purge_expired_tapp_sessions(self, now: str) -> int:
+        with self._connect() as conn:
+            cursor = conn.execute(
+                "DELETE FROM tapp_sessions WHERE expires_at <= ?", (now,)
+            )
+        return cursor.rowcount

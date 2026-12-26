@@ -112,6 +112,8 @@ def settings(tmp_path: Path) -> Settings:
         # 测试默认放大限流配额，限流专项测试自行覆盖。
         login_rate_limit=1000,
         step_rate_limit=1000,
+        tapp_login_rate_limit=1000,
+        tapp_step_rate_limit=1000,
     )
 
 

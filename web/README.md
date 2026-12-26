@@ -18,6 +18,7 @@
 - 首次改步数时查询并缓存账号已绑定设备 ID（`get_user_device_id`），后续直接复用。
 - 登录令牌使用 AES-256-GCM 加密后保存在本地 SQLite；**不保存密码**；退出登录删除该账号的令牌记录。
 - 登录/改步数接口按客户端 IP 做进程内简单限流。
+- 供 Myriad Tapp 调用的 RPC API（`POST /api/tapp/rpc`），共享 key + `X-Myriad-User` 鉴权、不透明会话、按 Myriad 用户限流；与浏览器 Cookie 会话互不影响。
 - 移动优先的绿色单页界面（无外部 CDN / 字体 / 脚本）。
 
 明确不包含：注册、找回密码、VIP/支付/会员、多用户后台、步数定时任务、对公网开放、与“支付宝/微信一键修改”相关的任何文案或功能。
@@ -31,6 +32,7 @@ web/
 ├── security.py         # 账号归一化、脱敏、AES-GCM 加解密
 ├── storage.py          # SQLite TokenStore
 ├── zepp_service.py     # 复用 util/zepp_helper.py 的封装与令牌刷新链
+├── tapp_api.py         # Myriad Tapp RPC 处理器（共享 key、会话、按用户限流）
 ├── static/             # 本地单页：index.html / app.css / app.js / favicon.svg
 ├── tests/              # pytest 测试（不访问真实 Zepp）
 ├── requirements.txt    # 运行依赖
@@ -53,6 +55,7 @@ web/
 | `WEB_COOKIE_SECURE` | 否 | `false` | 是否给会话 Cookie 加 `Secure`；纯 HTTP 内网保持 `false`，放在 HTTPS 反向代理后才设为 `true` |
 | `WEB_HOST` | 否 | `0.0.0.0` | `python -m web.app` 的监听地址（uvicorn 命令行显式指定时以命令行为准） |
 | `WEB_PORT` | 否 | `8788` | `python -m web.app` 的监听端口 |
+| `WEB_TAPP_API_KEY` | 否 | 自动生成并读取 `<数据目录>/tapp_api.key` | Myriad Tapp 共享 key；设置后优先于 key 文件（去除首尾空白） |
 
 生成两个密钥（**不要把真实值提交到仓库或发给别人**）：
 
@@ -68,6 +71,13 @@ python3 -c "import secrets; print(secrets.token_hex(32))"
 ```
 
 修改 `WEB_SECRET_KEY` 后，旧密钥保存的令牌将无法解密，用户需要重新登录。
+
+Myriad Tapp 共享 key（**不要把真实 key 写入仓库或提交**）：
+
+- 优先读取环境变量 `WEB_TAPP_API_KEY`。
+- 未设置时，在 `WEB_DB_PATH` 的父目录读取/生成 `tapp_api.key`（默认 `data/tapp_api.key`；fnOS 以 `/vol1/@appdata/mimotion/mimotion.db` 启动时即 `/vol1/@appdata/mimotion/tapp_api.key`；Docker 中为 `/data/tapp_api.key`）。
+- 首次启动若文件不存在，会生成 `secrets.token_urlsafe(32)` 并以 `0600` 权限写入；已存在则读取并去除首尾空白；文件为空/不可读时启动失败。
+- 该 key 不会出现在日志或接口响应中。检查权限可用：`ls -l <数据目录>/tapp_api.key`（应为 `-rw-------`，属主为运行服务的用户，如 `mimotion`）。在 Myriad 后台把同一个 key 配到该 Tapp 的 credential 中；轮换时同步更新 key 文件（或环境变量）与 Tapp credential，并重启服务。
 
 ## 本地运行
 
@@ -125,10 +135,11 @@ docker compose up -d --build
 - **会话**：Starlette `SessionMiddleware`，Cookie 名 `mimotion_session`，`HttpOnly`、`SameSite=Lax`、`Max-Age` 30 天、`https_only` 由 `WEB_COOKIE_SECURE` 控制；Cookie 中只有归一化账号与登录时间，不含任何 token。
 - **登出**：清除 session 并删除该账号的 SQLite 令牌记录。
 - **CSRF 与响应头**：非只读 `/api` 请求若带 `Origin`，必须与请求 `Host` 同源（默认端口等价）；全局 `Content-Security-Policy` 只允许 `'self'` 脚本/样式等，`X-Frame-Options: DENY`、`X-Content-Type-Options: nosniff`、`Referrer-Policy: no-referrer`、`Permissions-Policy` 限制摄像头/麦克风/定位；所有 `/api` 响应 `Cache-Control: no-store`。
-- **限流**：登录 5 次/分钟、改步数 10 次/分钟（按客户端 IP，进程内滑动窗口）；超限返回 `429` 与 `Retry-After`。
+- **限流**：网页登录 5 次/分钟、改步数 10 次/分钟（按客户端 IP，进程内滑动窗口），超限返回 `429` 与 `Retry-After`。Tapp RPC 独立计数：login 按 Myriad 用户 5 次/分钟、step 按 Myriad 用户 20 次/分钟，超限返回 HTTP 200 + `rate_limited`；不影响网页路由的限流。
 - **并发**：同一归一化账号的登录/改步数/登出使用互斥锁，避免并发刷新互相覆盖令牌。
 - **上游安全修补**：`util/zepp_helper.py` 中原本会打印含 `app_token`/`token_info` 的完整响应，现已改为只打印 `result` / `error_code`；所有 `requests` 调用统一使用 15 秒超时。不改变上游 CLI / GitHub Actions 的调用参数与行为。
 - **错误信息**：接口只返回固定、面向用户的安全文案（如“账号或密码错误…”“登录状态已失效，请重新登录”），不透传上游异常、响应或 token；`web/zepp_service.py` 还会对上游失败原因中的 token / user_id / 设备 ID 做 `***` 脱敏。
+- **Tapp RPC 鉴权与会话**：先校验 `X-Mimotion-Key`（`hmac.compare_digest`）和非空的 `X-Myriad-User`，失败时不执行 action、不读取请求体。登录成功后生成随机不透明 session token，只把 SHA-256 哈希存入 `tapp_sessions` 表，TTL 7 天并绑定 `myriad_user`；`me`/`step`/`logout` 必须由同一 Myriad 用户发起，`me` 还会确认该账号的 Zepp 令牌记录仍存在（网页端退出后 Tapp 会话随之失效）。Tapp 响应同样带 no-store 与全局安全头；不新增 CORS；带跨源 `Origin` 的请求仍会被现有 `security_guard` 拒绝（Myriad 宿主调用不带 `Origin`）。
 
 ## 接口
 
@@ -142,6 +153,37 @@ docker compose up -d --build
 
 常见状态码：`401` 未登录或登录状态失效（重新登录）；`400` 参数不合法或账号格式不正确；`403` Origin 跨站；`429` 触发限流；`502` Zepp 上游暂时不可用或改步数失败；`500` 本地存储异常。
 
+## Myriad Tapp RPC API
+
+供 Myriad Tapp 页面通过宿主 `Tapp.api` 调用；Nginx 把 `/mimotion-tapp/api/rpc` 反向代理到本服务 `POST /api/tapp/rpc`。
+
+请求：
+
+```text
+POST /api/tapp/rpc
+Content-Type: application/json
+X-Mimotion-Key: <共享 key，由 Myriad 从 Tapp credential 注入>
+X-Myriad-User: <Myriad 用户 id，由宿主注入，页面不能控制>
+```
+
+```json
+{"action":"login","account":"手机号或邮箱","password":"..."}
+{"action":"me","session":"<opaque session token>"}
+{"action":"step","session":"...","step":12345}
+{"action":"logout","session":"..."}
+```
+
+**所有响应都是 HTTP 200 + JSON**（包括业务/鉴权/限流错误），由页面读取 `ok` / `code` / `message` 展示：
+
+| action | 成功响应 | 失败 `code` |
+| --- | --- | --- |
+| `login` | `{"ok":true,"session":"...","account":"138****8000"}` | `invalid_request`、`invalid_account`、`login_failed`、`upstream_error`、`rate_limited`、`server_error` |
+| `me` | `{"ok":true,"account":"138****8000"}` | `invalid_request`、`invalid_session` |
+| `step` | `{"ok":true,"step":12345,"message":"修改成功"}` | `invalid_request`、`invalid_session`、`upstream_error`、`rate_limited` |
+| `logout` | `{"ok":true}` | `invalid_request`、`invalid_session`、`server_error` |
+
+通用失败形态：`{"ok":false,"code":"...","message":"..."}`。凭据缺失/错误或 `X-Myriad-User` 缺失统一返回 `{"ok":false,"code":"unauthorized","message":"Tapp API 凭据未配置或无效"}`；未知 action、多余/缺失字段、非 JSON、非法步数（只接受 `1..98000` 的整数，拒绝布尔值/字符串/小数）统一返回 `{"ok":false,"code":"invalid_request","message":"请求不合法"}`；过期/不存在/不属于当前 Myriad 用户的会话返回 `{"ok":false,"code":"invalid_session","message":"登录已失效，请重新登录"}`。`logout` 对未知或已过期 session 幂等返回 `{"ok":true}`（过期会话只清理自己的会话记录，不删除共享的 Zepp 令牌）；对有效会话仅删除当前 session 与该账号的 Zepp 令牌（与网页 `/api/logout` 一致；若多个 Tapp 会话共用同一 Zepp 账号，令牌删除后其余会话会在下次 `me` 时失效）。`step` 复用网页端同一套令牌刷新、绑定设备缓存与账号锁逻辑；密码/令牌不会写入数据库日志或出现在响应中。
+
 ## 测试
 
 测试全部使用 mock 的 Zepp helper，不访问真实账号或网络：
@@ -151,7 +193,7 @@ docker compose up -d --build
 python -m pytest web/tests -q
 ```
 
-覆盖范围包括：AES-GCM 加解密与篡改失败、账号归一化/脱敏、配置校验、SQLite 存取、登录/登出/会话、数据库与日志中不出现明文 token/密码、step 校验与成功/失败路径、`app_token` 失效刷新链（含 `renew_login_token` 与回退 `grant_login_tokens`）、设备 ID 缓存、限流 429 与 `Retry-After`、Origin 校验、CSP/安全头、静态前端无内联脚本/样式且无外部资源、上游 `zepp_helper.py` 安全修补（超时与日志脱敏）。当前共 **104** 个测试。
+覆盖范围包括：AES-GCM 加解密与篡改失败、账号归一化/脱敏、配置校验、SQLite 存取、登录/登出/会话、数据库与日志中不出现明文 token/密码、step 校验与成功/失败路径、`app_token` 失效刷新链（含 `renew_login_token` 与回退 `grant_login_tokens`）、设备 ID 缓存、限流 429 与 `Retry-After`、Origin 校验、CSP/安全头、静态前端无内联脚本/样式且无外部资源、上游 `zepp_helper.py` 安全修补（超时与日志脱敏）；以及 Tapp RPC 的 key 文件生成与 0600 权限、凭据/用户头校验、会话 TTL/归属/网页退出联动、非法输入不泄漏密码、`step` 复用令牌刷新链、logout 清除令牌与幂等、按 Myriad 用户限流。当前共 **173** 个测试（其中 Tapp API 69 个）。
 
 ## 上游复用说明
 
