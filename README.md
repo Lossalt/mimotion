@@ -302,3 +302,13 @@ docker compose up -d --build
 pip install -r web/requirements.txt
 uvicorn web.app:app --host 0.0.0.0 --port 8788
 ```
+
+## Myriad Tapp（步数助手）
+
+`tapp/` 提供运行在 Myriad 宿主内的「步数助手」Tapp（`cc.cjsy.mimotion`，0.2.0）：页面在 Tapp 沙箱里通过 `network:fetch` 调用本分支 Web 后端的 `POST /api/tapp/rpc`，用 Myriad 的 Tapp API 凭据（`mimotionKey`）鉴权，登录 Zepp Life 并修改今日步数；会话通过 `storage:read`/`storage:write` 保存，密码不落盘。
+
+- 源码、权限、安装包与本地预览：[`tapp/README.md`](tapp/README.md)
+- **部署步骤、`mimotionKey` 凭据的来源/查看/轮换、反向代理与故障排查：[`tapp/DEPLOY.md`](tapp/DEPLOY.md)**
+- 可直接安装的包：[`tapp/dist/cc.cjsy.mimotion.tapp`](tapp/dist/cc.cjsy.mimotion.tapp)（42,996 字节，SHA-256 `cc175ea8c1dc430b7cfaca4c213a3398a2de242b4ecf43d1bb7fb2653e3bf7c0`）
+
+Tapp 是可选组件；仅使用 Web 站时无需安装。部署 Tapp 前需先部署 Web 后端，并在 Myriad 站点开启 `network:fetch` 与本地存储权限、在 Tapp 详情页配置与后端一致的 `mimotionKey`。

@@ -15,3 +15,8 @@ venv/
 # fnOS FPK 构建产物
 fpk/.build/
 fpk/dist/
+
+# 凭据与本地敏感文件（勿提交）
+*.key
+.secrets
+.gh_token
