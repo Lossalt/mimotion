@@ -1,7 +1,7 @@
 {
   "id": "cc.cjsy.mimotion",
   "name": "步数助手",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "登录 Zepp Life 账号并修改今日步数的 Myriad Tapp。",
   "category": "utility",
   "core": {
@@ -31,7 +31,7 @@
   "apis": {
     "rpc": {
       "type": "http",
-      "access": "protected",
+      "access": "public",
       "endpoint": "https://cjsy.cc/mimotion-tapp/api/rpc",
       "method": "POST",
       "credential": {
