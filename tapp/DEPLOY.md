@@ -1,6 +1,6 @@
 # 步数助手 Myriad Tapp 部署说明
 
-本文说明如何把「步数助手」Myriad Tapp（`cc.cjsy.mimotion`，0.2.0）部署到 Myriad 站点，重点解释 **`mimotionKey`（步数助手 API 凭据）从哪里来、在哪里查看、怎么轮换**。
+本文说明如何把「步数助手」Myriad Tapp（`cc.cjsy.mimotion`，0.2.1）部署到 Myriad 站点，重点解释 **`mimotionKey`（步数助手 API 凭据）从哪里来、在哪里查看、怎么轮换**，以及 0.2.1 升级后必须重新保存一次凭据。
 
 相关文档：[Tapp 说明](README.md) · [Web 后端说明](../web/README.md) · [fnOS FPK 打包说明](../fpk/README.md) · [项目 README](../README.md)
 
@@ -22,12 +22,12 @@ cjsy.cc 反向代理：/mimotion-tapp/api/ → 内网 FPK 后端 <NAS 地址>:50
 Zepp Life 上游接口
 ```
 
-- **Tapp**：id `cc.cjsy.mimotion`，0.2.0；安装包为 `tapp/dist/cc.cjsy.mimotion.tapp`（42,996 字节，SHA-256 `cc175ea8c1dc430b7cfaca4c213a3398a2de242b4ecf43d1bb7fb2653e3bf7c0`）。
+- **Tapp**：id `cc.cjsy.mimotion`，0.2.1；安装包为 `tapp/dist/cc.cjsy.mimotion.tapp`（42,993 字节，SHA-256 `9463a842b7d60e1be2f1b43a90094e0b364888ec992bf9a8a5b7494bbfd77eb8`）。
 - **Tapp 请求约定**（`tapp/manifest.json`）：
-  - `apis.rpc` 声明 `endpoint: https://cjsy.cc/mimotion-tapp/api/rpc`、`method: POST`、`access: protected`。
+  - `apis.rpc` 声明 `endpoint: https://cjsy.cc/mimotion-tapp/api/rpc`、`method: POST`、`access: public`（0.2.1 起；0.2.0 及更早为 `protected`）。`public` 表示未登录 Myriad 的游客也可调用，但请求仍由 Myriad 宿主按站点权限发起，普通用户与游客都需要站点开启 `network:fetch`。
   - credential 键名 `mimotionKey`（界面显示「步数助手 API 凭据」）；宿主以请求头 `X-Mimotion-Key` 传给后端。
-  - 宿主同时注入 `X-Myriad-User: {{user.id}}`；页面代码不能控制这两个请求头。
-- **Tapp 权限**：`network:fetch`（`manifest.apis.rpc` 发起 HTTP 必需）、`storage:read`、`storage:write`。本版 Tapp 已使用真实的 `network:fetch` 与 `storage:read` / `storage:write` 权限：页面通过 `Tapp.api("rpc", ...)` 调后端，通过 `Tapp.storage` 保存/恢复登录会话；密码只在登录请求中使用，不写入存储。
+  - 宿主同时注入 `X-Myriad-User: {{user.id}}`；未登录 Myriad 的游客由宿主提供稳定的负数 `user.id`，清除 Myriad cookie 后会换新身份。页面代码不能控制这两个请求头。
+- **Tapp 权限**：`network:fetch`（`manifest.apis.rpc` 发起 HTTP 必需；`access: public` 不豁免该权限）、`storage:read`、`storage:write`（写会话必需）。本版 Tapp 已使用真实的 `network:fetch` 与 `storage:read` / `storage:write` 权限：页面通过 `Tapp.api("rpc", ...)` 调后端，通过 `Tapp.storage` 保存/恢复登录会话；密码只在登录请求中使用，不写入存储。
 - **后端**：fnOS FPK 应用「步数助手」，本部署实际监听 **50087** 端口。端口在安装时填写，保存在 `/vol1/@appconf/mimotion/port`；FPK 默认值是 8789，所以**必须让反向代理指向实际安装端口**。Tapp RPC 路由是后端已有的 `POST /api/tapp/rpc`。
 - **公网入口**：`https://cjsy.cc/mimotion-tapp/api/rpc`；Myriad 站点的反向代理把 `/mimotion-tapp/api/` 映射到内网 FPK 的 `/api/tapp/`（本部署即 `http://<NAS 地址>:50087/api/tapp/`）。反代只负责转发，**不注入** `X-Mimotion-Key`——该请求头由 Myriad 宿主根据 Tapp 凭据注入。
 - **反向代理范围**：只需要把 API 子路径 `/mimotion-tapp/api/` 暴露到公网 Myriad 站点；Web 登录页面仍应只在可信内网访问，不要把整个步数助手端口暴露公网。参考配置（按你的站点实际环境调整）：
@@ -125,7 +125,25 @@ sudo cat /vol1/@appdata/mimotion/tapp_api.key
 - **只改后端 key 而不同步 Myriad 凭据**（或反过来）会让 Tapp 持续报「凭据未配置或无效」；如果改的是 key 文件，页面同样会显示该提示。
 - 只轮换共享 key 不会让已登录的 Zepp 会话失效；但如果你同时更换了 `WEB_SECRET_KEY`，数据库里已保存的 Zepp 令牌将无法解密，用户需要重新登录。
 
-## 3. 一次性部署步骤
+## 3. 升级到 0.2.1（重要：升级后必须重新保存 `mimotionKey`）
+
+0.2.1 只改 `tapp/manifest.json`：`apis.rpc.access` 由 `protected` 改为 `public`，`version` 升为 `0.2.1`；页面、后端、反向代理与 FPK 都不需要改动。
+
+- **游客也可调用**：0.2.1 起，未登录 Myriad 的游客打开 Tapp 也能调用 RPC API；宿主为游客提供稳定的负数 `user.id`，并照常注入 `mimotionKey`。游客清除 Myriad cookie 后会换一个新身份。普通用户与游客都仍需站点开启 `network:fetch`；持久保存登录会话仍需 `storage:write`。
+- **安装方式不变**：仍由管理员在 `https://cjsy.cc/tapp` 以公开方式安装 0.2.1 包；凭据仍由管理员在详情页统一配置一次。
+- **为什么必须重存凭据**：`access` 参与 API 凭据绑定指纹。升级到 0.2.1 后，宿主会把旧凭据标记为需要重新授权（`needs_reauthorization`）；此时**普通用户与游客都会在宿主侧失败，页面同样显示「无法连接服务，请稍后重试」**。凭据值不变，仍是 `/vol1/@appdata/mimotion/tapp_api.key` 里的同一把 key。
+
+**升级顺序：**
+
+1. 安装/更新 Tapp 包：管理员打开 `https://cjsy.cc/tapp` →「手动安装」，选择并上传新的 `tapp/dist/cc.cjsy.mimotion.tapp`（0.2.1），确认权限并完成更新（保持公开安装）。
+2. 重新保存凭据：打开 `https://cjsy.cc/tapp/detail/cc.cjsy.mimotion` →「API 凭据」→「步数助手 API 凭据」→ 点击「配置」，填入与 `/vol1/@appdata/mimotion/tapp_api.key` 相同的 key 并**保存**（保存后应显示「已配置（值不可读取）」）。
+3. 确认站点权限：`https://cjsy.cc/config` →「权限管理」→「普通用户权限下放」中「网络请求」（`network:fetch`）保持开启；需要刷新后保留会话时也保持「写入本地存储」（`storage:write`）开启。
+4. 测试普通用户：用普通用户账号打开 `https://cjsy.cc/tapp/run/cc.cjsy.mimotion`，登录 Zepp 并测试改步数。
+5. 测试游客：退出 Myriad 登录（或使用无痕窗口）再次打开同一地址，确认游客也能登录 Zepp 并改步数。
+
+> **备用排查**：若升级并重存后游客仍显示「无法连接服务」，请检查宿主的 `needs_reauthorization` 状态是否已清除、实际请求头 `X-Myriad-User` 是否为宿主渲染的 `user.id`（游客为负数），以及站点 `network:fetch` 是否对游客生效。本次修复不需要修改后端。
+
+## 4. 一次性部署步骤
 
 前置条件：步数助手后端已部署并能访问；已按实际端口配置 `/mimotion-tapp/api/` 到 `/api/tapp/` 的反向代理。
 
@@ -147,9 +165,9 @@ curl -s http://127.0.0.1:50087/healthz   # 应返回 {"ok":true}
 
 说明：
 
-- `network:fetch` 是 `manifest.apis.rpc` 发起 HTTP 所必需的；未授权时 Tapp 的 `Tapp.api` 调用会被宿主拒绝，页面显示「无法连接服务，请稍后重试」。
-- `storage:read` 是基础权限，安装时确认即可；「写入本地存储」对应 elevated 权限 `storage:write`。未授予时页面会退回仅内存会话，仍能登录和改步数，只是刷新/重新打开后需要重新登录。
-- 管理员账号本身不受「普通用户权限下放」限制；这两项是给使用 Tapp 的普通用户开的。
+- `network:fetch` 是 `manifest.apis.rpc` 发起 HTTP 所必需的；未授权时 Tapp 的 `Tapp.api` 调用会被宿主拒绝，页面显示「无法连接服务，请稍后重试」。`access: public` 不豁免这项权限，普通用户与游客都需要。
+- `storage:read` 是基础权限，安装时确认即可；「写入本地存储」对应 elevated 权限 `storage:write`，用于持久保存会话。未授予时页面会退回仅内存会话，仍能登录和改步数，只是刷新/重新打开后需要重新登录。
+- 管理员账号本身不受「普通用户权限下放」限制；这两项是给使用 Tapp 的普通用户（含游客）开的。
 
 ### 步骤 2：安装 Tapp（管理员、公开安装）
 
@@ -167,7 +185,7 @@ curl -s http://127.0.0.1:50087/healthz   # 应返回 {"ok":true}
 3. 填入步数助手后端的共享 key（来源与查看方式见第 2 节；本次部署即 `/vol1/@appdata/mimotion/tapp_api.key` 的值）。
 4. 保存。成功时页面显示「已配置（值不可读取）」。
 
-**不要把真实 key 填进仓库、README、issue 或截图。**
+**从旧版升级到 0.2.1 时同样必须完成这一步（重存同一个值），否则宿主会拒绝旧绑定，见第 3 节。不要把真实 key 填进仓库、README、issue 或截图。**
 
 ### 步骤 4：运行并测试
 
@@ -175,8 +193,9 @@ curl -s http://127.0.0.1:50087/healthz   # 应返回 {"ok":true}
 2. 用 Zepp Life（原小米运动）账号密码登录。
 3. 输入 1–98000 之间的步数并提交，确认页面显示修改成功。
 4. 刷新页面：授予了 `storage:read`/`storage:write` 时应恢复登录态；否则回到登录界面属预期。
+5. 退出 Myriad 登录（或使用无痕窗口）再次打开同一地址，确认游客也能打开并登录 Zepp 改步数。若游客或普通用户提示「无法连接服务」，先确认已按第 3 节重新保存 `mimotionKey`，并检查站点 `network:fetch` 是否已开启。
 
-## 4. 验证部署
+## 5. 验证部署
 
 1. 不带凭据探测公网入口，应返回 `unauthorized`（说明请求到达了后端；若返回 404/502 或 HTML，检查反代路径与端口）：
 
@@ -202,13 +221,13 @@ curl -s http://127.0.0.1:50087/healthz   # 应返回 {"ok":true}
 
 所有 Tapp RPC 响应都是 **HTTP 200 + JSON**（含凭据、参数、限流和业务错误），页面读取 `ok` / `code` / `message` 显示。
 
-## 5. 常见故障
+## 6. 常见故障
 
 | 现象 | 可能原因 | 处理 |
 | --- | --- | --- |
 | 页面提示「Tapp API 凭据未配置或无效，请在 Myriad 的 Tapp 详情页配置后重试」；接口返回 `code: "unauthorized"` | Myriad 未配置凭据；凭据值与后端不一致；后端 key 被改过但 Myriad 没同步；请求缺少 `X-Mimotion-Key` 或 `X-Myriad-User`（例如直接 curl 少了头）；安装成了私有副本 | 对照 `sudo cat /vol1/@appdata/mimotion/tapp_api.key`（或实际 `WEB_TAPP_API_KEY`）与 Tapp 详情页凭据，重新保存同一个值；确认是在公开安装的 Tapp 上配置；确认反代把请求送到了正确后端 |
 | 页面提示「登录已失效，请重新登录」；接口返回 `code: "invalid_session"` | Tapp 会话不存在、已过期（TTL 7 天）、属于其他 Myriad 用户；或该账号的 Zepp 令牌记录已被删除（例如在 Web 页退出登录后，`me` 会发现令牌记录不存在）；`WEB_SECRET_KEY` 变化导致令牌无法解密 | 重新用 Zepp 账号登录；同一 Zepp 账号不要在多处互相退出；检查是否更换过 `WEB_SECRET_KEY` |
-| 页面提示「无法连接服务，请稍后重试」 | 宿主拒绝了网络请求（`network:fetch` 未授予或安装时未确认）；`apis.rpc.endpoint` 地址不可达；反代未配置、端口不对或后端未启动；HTTPS 证书/网络问题 | 检查 `/config` 两项权限已保存并在安装时授予权限；`curl` 验证后端 `/healthz` 与公网反代；确认反代目标是实际端口（本部署 50087）；确认没有改坏 `manifest.json` 的 endpoint |
+| 页面提示「无法连接服务，请稍后重试」 | 从 0.2.0 升级到 0.2.1 后未重新保存 `mimotionKey`（`access` 变更让宿主把旧凭据标记为 `needs_reauthorization`，普通用户与游客都会失败）；宿主拒绝了网络请求（`network:fetch` 未授予或安装时未确认）；`apis.rpc.endpoint` 地址不可达；反代未配置、端口不对或后端未启动；HTTPS 证书/网络问题 | 升级场景先打开 Tapp 详情页「API 凭据」重新保存同一个 `mimotionKey`；检查 `/config` 权限已保存并在安装时授予（游客也需要 `network:fetch`）；`curl` 验证后端 `/healthz` 与公网反代；确认反代目标是实际端口（本部署 50087）；确认没有改坏 `manifest.json` 的 endpoint |
 | 存储写入被拒（刷新后要重新登录） | 未授予 `storage:write`（普通用户权限未开启或安装时未授予），或存储不可用 | 页面会自动退回内存会话，登录和改步数仍可用；要保留刷新后的会话，开启「写入本地存储」权限或重新安装时确认授予；仅影响会话持久化，不是凭据问题 |
 | 打开后是旧界面，或接口 404 / 反代 502 | 安装了旧版本的 `.tapp`；反代指向了错误端口；FPK 旧包不含 `web/tapp_api.py` | 用本仓库 `tapp/dist/cc.cjsy.mimotion.tapp` 重新安装/更新；核对 `/vol1/@appconf/mimotion/port`（本部署 50087，FPK 默认 8789）并同步反代；重新构建并安装当前 FPK（见下） |
 | `login_failed` / `upstream_error`（页面显示后端 message） | Zepp 账号密码错误、Zepp 上游风控或暂时不可用，不是共享 key 的问题 | 核对 Zepp 账号密码，稍后重试；必要时更换网络/账号 |
@@ -220,7 +239,7 @@ curl -s http://127.0.0.1:50087/healthz   # 应返回 {"ok":true}
 - 重装/升级时保留 `/vol{n}/@appdata/mimotion`（数据库与 `tapp_api.key`）和 `/vol{n}/@appconf/mimotion`（端口与 `app.env`）。
 - 如果更换了服务端口：同步修改反向代理目标，并确认 Tapp 的 endpoint 路径仍然是 `/mimotion-tapp/api/rpc`。
 
-## 6. 安全与维护
+## 7. 安全与维护
 
 - 仓库只保存说明和占位符，**不保存真实 key、token、密码**。`.gitignore` 已忽略 `*.key`、`.env` 等凭据文件；`tapp_api.key`、`app.env`、数据库、认证令牌与部署者的私有部署记录都不要提交。
 - 共享 key 泄露时立即按第 2.4 节轮换，并更新 Myriad 凭据。
